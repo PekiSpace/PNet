@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Popředí ikony PekiWeb: tmavá 3D koule (glóbus) s modrými poledníky. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.2" android:scaleY="1.2">
+        <!-- stín pod koulí -->
+        <path android:pathData="M37,77 a17,3.2 0 1,0 34,0 a17,3.2 0 1,0 -34,0 z" android:fillColor="#26000000" />
+        <!-- koule -->
+        <path android:pathData="M33,54 a21,21 0 1,0 42,0 a21,21 0 1,0 -42,0 z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="46" android:centerY="45" android:gradientRadius="32"
+                    android:startColor="#FF4A4F5A" android:endColor="#FF0E1014" />
+            </aapt:attr>
+        </path>
+        <!-- poledníky a rovnoběžky -->
+        <path android:pathData="M54,33 a9,21 0 1,0 0,42 a9,21 0 1,0 0,-42 z M33,54 H75 M35.6,44 Q54,47.5 72.4,44 M35.6,64 Q54,60.5 72.4,64 M54,33 V75"
+            android:strokeWidth="2.2" android:strokeLineCap="round" android:fillColor="#00000000">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="36" android:startY="34" android:endX="72" android:endY="74"
+                    android:startColor="#FF6DB0FF" android:endColor="#FF1E5BE6" />
+            </aapt:attr>
+        </path>
+        <!-- obvod -->
+        <path android:pathData="M33,54 a21,21 0 1,0 42,0 a21,21 0 1,0 -42,0 z" android:strokeWidth="2.6" android:fillColor="#00000000">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="36" android:startY="34" android:endX="72" android:endY="74"
+                    android:startColor="#FF6DB0FF" android:endColor="#FF1E5BE6" />
+            </aapt:attr>
+        </path>
+        <!-- odlesk -->
+        <path android:pathData="M39,43 a6,3.2 -35 1,1 9,-6.5" android:strokeWidth="2" android:strokeLineCap="round"
+            android:fillColor="#00000000" android:strokeColor="#59FFFFFF" />
+    </group>
+</vector>

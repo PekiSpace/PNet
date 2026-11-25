@@ -1,0 +1,55 @@
+# Sestaví APK po každém pushi do main a dá ho do vydání (Releases) na GitHubu.
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Sestavení
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Kontrola oprávnění (povolený je jen INTERNET)
+        run: |
+          AAPT2=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt2
+          for APK in app/build/outputs/apk/release/*.apk; do
+            echo "== $APK"
+            "$AAPT2" dump permissions "$APK" | tee perms.txt
+            EXTRA=$(grep -oP "uses-permission: name='\K[^']+" perms.txt | grep -vx "android.permission.INTERNET" || true)
+            if [ -n "$EXTRA" ]; then
+              echo "::error::$APK obsahuje nečekaná oprávnění: $EXTRA"
+              exit 1
+            fi
+          done
+
+      - name: Vydání
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(grep -oP 'appVersionName = "\K[^"]+' app/build.gradle.kts)
+          cp "$(ls app/build/outputs/apk/release/*.apk | head -1)" "PekiWeb-$VER.apk"
+          TAG="v$VER"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "PekiWeb-$VER.apk" --clobber
+          else
+            gh release create "$TAG" "PekiWeb-$VER.apk" --title "PekiWeb $VER" --notes "Sestaveno z ${GITHUB_SHA::7}."
+          fi

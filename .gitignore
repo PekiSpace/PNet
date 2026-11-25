@@ -1,0 +1,24 @@
+# Gradle / build
+.gradle/
+build/
+app/build/
+local.properties
+
+# Code On The Go – stav editoru a synchronizace
+.cg/
+
+# Výstupy
+*.apk
+*.aab
+
+# Systémové
+.DS_Store
+Thumbs.db
+
+# Podpisové klíče – nikdy do repa
+*.keystore
+*.jks
+
+# výjimka: sdílený ladicí klíč (veřejné heslo „android“), aby šly sestavení
+# z CoGo i z GitHubu instalovat přes sebe
+!signing/pekiweb-debug.keystore
