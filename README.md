@@ -20,6 +20,12 @@ Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložení
 - mazání historie, cookies, mezipaměti a panelů při ukončení (⏻)
 - záloha a obnova (nastavení, oblíbené, filtry, rozšíření) do jednoho souboru JSON
 - velikost písma zapamatovaná pro jednotlivé weby
+- režim čtečky (Readability od Mozilly, Apache 2.0): písmo, velikost, 4 barevná schémata
+- procedurální pravidla uBO (:has-text, :upward, :matches-css, :remove-attr, :remove-class …) a obecná skrývací pravidla vkládaná jen pro třídy/id, které na stránce opravdu jsou
+- obraz v obraze (automaticky z videa na celé obrazovce, nebo z menu) a volitelně zvuk na pozadí s oznámením
+- přidání webu na plochu, uložení stránky pro offline (MHTML, ve Stahování), tisk / PDF
+- oprávnění webů (kamera, mikrofon, poloha, DRM) – dotaz, zapamatování, správa v nastavení
+- zpět / vpřed tahem od okraje
 - historie (hledání, mazání po jedné i celá), otevřené panely se pamatují a načítají se až při zobrazení
 - menu: vpřed, obnovit, nový panel, historie, najít na stránce, verze pro počítač, sdílet, otevřít v jiné aplikaci, zavřít panel
 - stahování přes systémového správce do složky Stažené, přehled stažených souborů; stahování videí z X/Twitteru (MP4 v nejvyšší kvalitě z dat timeline) i z prvků video na jiných webech

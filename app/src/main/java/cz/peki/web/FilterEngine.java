@@ -421,9 +421,15 @@ final class FilterEngine {
         return -1;
     }
 
-    private static final String[] PROCEDURAL = {":has-text(", ":upward(", ":xpath(", ":matches-css", ":min-text-length(",
-            ":watch-attr(", ":others(", ":matches-path(", ":matches-attr(", ":matches-prop(", ":-abp-", ":if(", ":if-not(",
-            ":nth-ancestor(", ":remove-attr(", ":remove-class(", ":shadow", ":matches-media(", ":contains("};
+    /** Procedurální operátory, které umí JS jádro ve stránce. */
+    private static final String[] PROCEDURAL = {":has-text(", ":-abp-contains(", ":contains(", ":upward(", ":nth-ancestor(",
+            ":matches-css(", ":matches-css-before(", ":matches-css-after(", ":min-text-length(", ":matches-path(",
+            ":remove-attr(", ":remove-class("};
+    /** Procedurální operátory, které zatím neumíme – takové pravidlo se přeskočí. */
+    private static final String[] UNSUPPORTED = {":xpath(", ":watch-attr(", ":others(", ":shadow", ":if(", ":if-not(",
+            ":matches-media(", ":matches-attr(", ":matches-prop(", ":spath(", ":-abp-properties("};
+    /** Značka procedurálního pravidla v seznamech (aby se nepletlo s CSS). */
+    static final char PROC = '\u0001';
 
     private boolean parseCosmetic(String l, int sep, boolean trusted) {
         String domains = l.substring(0, sep);
@@ -433,7 +439,7 @@ final class FilterEngine {
             exception = true;
             rest = rest.substring(1);
         }
-        if (rest.startsWith("?")) return false;         // #?# procedurální
+        if (rest.startsWith("?")) rest = rest.substring(1);   // #?# – procedurální, bere se jako ##
         if (!rest.startsWith("#")) return false;
         String body = rest.substring(1).trim();
         if (body.isEmpty() || body.startsWith("^") || body.startsWith("$")) return false;   // HTML filtry
@@ -458,8 +464,27 @@ final class FilterEngine {
             return true;
         }
 
+        // procedurální pravidlo (:has-text, :upward, :remove-attr …) – provede ho JS jádro ve stránce
+        for (String u : UNSUPPORTED) if (body.contains(u)) return false;
+        String proc = body.replace(":-abp-has(", ":has(");
+        boolean isProc = false;
+        for (String p : PROCEDURAL) if (proc.contains(p)) isProc = true;
+        if (isProc) {
+            if (proc.contains(":has(") && hasNestedProcedural(proc)) return false;
+            if (proc.contains(":not(") && hasNestedProcedural(proc.substring(proc.indexOf(":not(")))) return false;
+            if (incl == null && !exception) return false;      // obecná procedurální pravidla ne (drahá)
+            String rule = PROC + proc;
+            if (incl == null) {
+                if (excl == null) genericUnhide.add(rule);
+                return true;
+            }
+            CosRule r = new CosRule(rule, excl, exception, trusted);
+            for (String d : incl) cosAdd(cosByHost, d, r);
+            return true;
+        }
+
         // CSS selektor
-        String selector = body;
+        String selector = body.replace(":-abp-has(", ":has(");
         String style = null;
         if (selector.endsWith(":remove()")) {
             selector = selector.substring(0, selector.length() - 9);
@@ -471,7 +496,6 @@ final class FilterEngine {
                 if (style.contains("url(") || style.contains("{") || style.contains("}")) return false;
             }
         }
-        for (String p : PROCEDURAL) if (selector.contains(p)) return false;
         if (selector.contains("{") || selector.contains("}")) return false;
         String rule = style == null ? selector : selector + "\u0000" + style;
 
@@ -490,6 +514,24 @@ final class FilterEngine {
         CosRule r = new CosRule(rule, excl, exception, trusted);
         for (String d : incl) cosAdd(cosByHost, d, r);
         return true;
+    }
+
+    /** Je uvnitř :has(…) / :not(…) procedurální operátor? (to CSS neumí a JS jádro taky ne) */
+    private static boolean hasNestedProcedural(String s) {
+        int i = s.indexOf(":has(");
+        if (i < 0) i = s.indexOf(":not(");
+        if (i < 0) return false;
+        int depth = 0;
+        for (int k = i; k < s.length(); k++) {
+            char c = s.charAt(k);
+            if (c == '(') depth++;
+            else if (c == ')' && --depth == 0) {
+                String inner = s.substring(i, k);
+                for (String p : PROCEDURAL) if (inner.contains(p)) return true;
+                return false;
+            }
+        }
+        return false;
     }
 
     private static void cosAdd(Map<String, List<CosRule>> map, String host, CosRule r) {
@@ -743,7 +785,7 @@ final class FilterEngine {
      */
     List<String>[] cosmeticForSpecific(String host) {
         @SuppressWarnings("unchecked")
-        List<String>[] out = new List[]{new ArrayList<String>(), new ArrayList<String>(), new ArrayList<String>()};
+        List<String>[] out = new List[]{new ArrayList<String>(), new ArrayList<String>(), new ArrayList<String>(), new ArrayList<String>()};
         if (host == null || specialFor(host, ELEMHIDE)) return out;
         boolean generic = !specialFor(host, GENERICHIDE);
         Set<String> hide = new LinkedHashSet<>();
@@ -763,6 +805,10 @@ final class FilterEngine {
         }
         for (String s : hide) {
             if (unhide.contains(s) || genericUnhide.contains(s)) continue;
+            if (s.charAt(0) == PROC) {
+                out[3].add(s.substring(1));
+                continue;
+            }
             int z = s.indexOf('\u0000');
             if (z < 0) out[0].add(s);
             else {

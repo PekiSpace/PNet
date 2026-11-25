@@ -57,6 +57,14 @@ public class DownloadsActivity extends Activity {
         return out;
     }
 
+    // ------------------------------------------------------------------ uložené stránky (MHTML)
+
+    static final String EXTRA_PAGE = "page";
+
+    static void rememberPage(Context c, String path, String title) {
+        c.getSharedPreferences("pages", MODE_PRIVATE).edit().putString(path, title).apply();
+    }
+
     // ------------------------------------------------------------------ obrazovka
 
     private static final class Item {
@@ -145,9 +153,59 @@ public class DownloadsActivity extends Activity {
         return out;
     }
 
+    private void renderPages() {
+        SharedPreferences sp = getSharedPreferences("pages", MODE_PRIVATE);
+        List<java.util.Map.Entry<String, ?>> pages = new ArrayList<>(sp.getAll().entrySet());
+        pages.removeIf(e -> !new java.io.File(e.getKey()).exists());
+        if (pages.isEmpty()) return;
+        pages.sort((a, b) -> Long.compare(new java.io.File(b.getKey()).lastModified(), new java.io.File(a.getKey()).lastModified()));
+        TextView h = Ui.text(this, "Uložené stránky", 14, Ui.ACCENT_LIGHT);
+        h.setPadding(dp(6), dp(10), 0, dp(2));
+        list.addView(h);
+        for (java.util.Map.Entry<String, ?> e : pages) {
+            java.io.File f = new java.io.File(e.getKey());
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(14), dp(12), dp(8), dp(12));
+            row.setBackground(Ui.round(Ui.CARD, dp(16)));
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(R.drawable.ic_article);
+            icon.setColorFilter(Ui.ACCENT_LIGHT);
+            row.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(dp(14), 0, dp(4), 0);
+            texts.addView(Ui.line(this, String.valueOf(e.getValue()), 15, Ui.TEXT));
+            texts.addView(Ui.line(this, Formatter.formatShortFileSize(this, f.length()) + " · "
+                    + DateUtils.getRelativeTimeSpanString(f.lastModified()), 12, Ui.TEXT_DIM));
+            row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+            row.setOnClickListener(v -> {
+                setResult(RESULT_OK, new Intent().putExtra(EXTRA_PAGE, f.getPath()));
+                finish();
+            });
+            row.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this)
+                        .setTitle(String.valueOf(e.getValue()))
+                        .setItems(new String[]{"Smazat"}, (d, w) -> {
+                            f.delete();
+                            sp.edit().remove(e.getKey()).apply();
+                            render();
+                        }).show();
+                return true;
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = dp(8);
+            list.addView(row, lp);
+        }
+        TextView h2 = Ui.text(this, "Stažené soubory", 14, Ui.ACCENT_LIGHT);
+        h2.setPadding(dp(6), dp(18), 0, dp(2));
+        list.addView(h2);
+    }
+
     private void render() {
         handler.removeCallbacks(refresh);
         list.removeAllViews();
+        renderPages();
         List<Item> items = query();
         if (items.isEmpty()) {
             TextView empty = Ui.text(this, "Zatím nic staženo.", 14, Ui.TEXT_DIM);

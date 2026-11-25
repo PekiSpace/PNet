@@ -70,6 +70,8 @@ public class BrowserActivity extends Activity {
     private static final int REQ_FILE = 1;
     private static final int REQ_HISTORY = 2;
     private static final int REQ_BOOKMARKS = 3;
+    private static final int REQ_READER = 4;
+    private static final int REQ_DOWNLOADS = 5;
 
     /** Jeden panel = jeden WebView. */
     private static final class Tab {
@@ -86,6 +88,8 @@ public class BrowserActivity extends Activity {
         ScriptHandler filterScript; // skrývání prvků a skriptlety uBO
         int filterVersion = -1;
         String upgradedHost;        // host, u kterého jsme přešli z http na https (kvůli případné chybě)
+        boolean offline;            // uložená stránka (file://)
+        ScriptHandler bgScript;     // „stránka je vidět“ kvůli přehrávání na pozadí
         boolean priv;               // anonymní panel (vlastní profil WebView, nic se neukládá)
         Bitmap thumb;               // náhled pro mřížku panelů
 
@@ -366,6 +370,7 @@ public class BrowserActivity extends Activity {
             WebViewCompat.setProfile(w, PRIVATE_PROFILE);
         }
         w.setOnTouchListener(this::onWebTouch);
+        w.addOnLayoutChangeListener((v, l, t2, r, b, ol, ot, or, ob) -> edgeExclusion(v));
         WebSettings s = w.getSettings();
         s.setDomStorageEnabled(true);
         s.setLoadWithOverviewMode(true);
@@ -373,7 +378,7 @@ public class BrowserActivity extends Activity {
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
         s.setSupportMultipleWindows(true);
-        s.setGeolocationEnabled(false);
+        s.setGeolocationEnabled(true);    // jen po dotazu a povolení (oprávnění webů)
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         t.desktop = Prefs.desktop(this);
@@ -701,6 +706,13 @@ public class BrowserActivity extends Activity {
         return xVideoJs;
     }
 
+    private static final String VISIBLE_JS = "(function(){try{var P=Document.prototype;"
+            + "[['hidden',false],['webkitHidden',false],['visibilityState','visible'],['webkitVisibilityState','visible']].forEach(function(p){"
+            + "Object.defineProperty(P,p[0],{get:function(){return p[1];},configurable:true});});"
+            + "['visibilitychange','webkitvisibilitychange'].forEach(function(t){"
+            + "window.addEventListener(t,function(e){e.stopImmediatePropagation();},true);"
+            + "document.addEventListener(t,function(e){e.stopImmediatePropagation();},true);});}catch(e){}})();";
+
     private static final boolean DOC_START = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
 
     /** Zaregistruje v panelu aktuální sadu skriptů a stylů (spustí se od dalšího načtení stránky). */
@@ -845,6 +857,14 @@ public class BrowserActivity extends Activity {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)
                 && androidx.webkit.WebSettingsCompat.getWebAuthenticationSupport(s) != androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_NONE) {
             androidx.webkit.WebSettingsCompat.setWebAuthenticationSupport(s, androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_NONE);
+        }
+        // zvuk na pozadí: stránka si myslí, že je pořád vidět (jinak ho třeba YouTube zastaví)
+        boolean bg = Prefs.bgAudio(this) && DOC_START;
+        if (bg && t.bgScript == null) {
+            t.bgScript = WebViewCompat.addDocumentStartJavaScript(t.web, VISIBLE_JS, java.util.Collections.singleton("*"));
+        } else if (!bg && t.bgScript != null) {
+            t.bgScript.remove();
+            t.bgScript = null;
         }
         // vyplňování ze správce hesel (systémová služba automatického vyplňování)
         t.web.setImportantForAutofill(Prefs.autofill(this) ? View.IMPORTANT_FOR_AUTOFILL_YES
@@ -1054,7 +1074,12 @@ public class BrowserActivity extends Activity {
 
             sheetRow(c2, R.drawable.ic_search, "Najít na stránce", sheet, 5);
             sheetRow(c2, R.drawable.ic_format_size, "Velikost písma", sheet, 23);
+            sheetRow(c2, R.drawable.ic_article, "Čtečka", sheet, 24);
             sheetRow(c2, R.drawable.ic_movie, "Stáhnout video", sheet, 18);
+            sheetRow(c2, R.drawable.ic_picture_in_picture_alt, "Obraz v obraze", sheet, 25);
+            sheetRow(c2, R.drawable.ic_add_to_home_screen, "Přidat na plochu", sheet, 26);
+            sheetRow(c2, R.drawable.ic_save, "Uložit pro čtení offline", sheet, 27);
+            sheetRow(c2, R.drawable.ic_print, "Tisk / uložit jako PDF", sheet, 28);
             TextView desk = sheetRow(c2, R.drawable.ic_desktop_windows, "Verze pro počítač", sheet, 6);
             if (current.desktop) desk.setTextColor(Ui.ACCENT_LIGHT);
             if (filters.isEnabled() && host != null) sheetRow(c2, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
@@ -1213,7 +1238,7 @@ public class BrowserActivity extends Activity {
                 requestAutofill();
                 return true;
             case 15:
-                startActivity(new Intent(this, DownloadsActivity.class));
+                startActivityForResult(new Intent(this, DownloadsActivity.class), REQ_DOWNLOADS);
                 return true;
             case 20:
                 startActivityForResult(new Intent(this, BookmarksActivity.class), REQ_BOOKMARKS);
@@ -1249,6 +1274,24 @@ public class BrowserActivity extends Activity {
             case 23:
                 askZoom();
                 return true;
+            case 24:
+                openReader();
+                return true;
+            case 25:
+                startPip();
+                return true;
+            case 26:
+                addToHome();
+                return true;
+            case 27:
+                savePage();
+                return true;
+            case 28: {
+                android.print.PrintManager pm = (android.print.PrintManager) getSystemService(PRINT_SERVICE);
+                String title = current.web.getTitle() == null ? "PBrowser" : current.web.getTitle();
+                pm.print(title, current.web.createPrintDocumentAdapter(title), null);
+                return true;
+            }
         }
         return false;
     }
@@ -1375,6 +1418,97 @@ public class BrowserActivity extends Activity {
         if (grid.getChildCount() == 0) return;
         LinearLayout row = (LinearLayout) grid.getChildAt(grid.getChildCount() - 1);
         while (row.getChildCount() < 4) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+    }
+
+    // ------------------------------------------------------------------ čtečka, plocha, uložení
+
+    private String readabilityJs;
+
+    private void openReader() {
+        Tab t = current;
+        if (readabilityJs == null) {
+            try (java.io.InputStream in = getAssets().open("Readability.js")) {
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                readabilityJs = b.toString("UTF-8");
+            } catch (java.io.IOException e) {
+                return;
+            }
+        }
+        String js = "(function(){" + readabilityJs + "\n;try{var a=new Readability(document.cloneNode(true)).parse();"
+                + "return a?JSON.stringify({title:a.title,byline:a.byline,siteName:a.siteName,content:a.content}):'';}catch(e){return '';}})()";
+        t.web.evaluateJavascript(js, r -> {
+            try {
+                Object v = new org.json.JSONTokener(r).nextValue();
+                String json = v instanceof String ? (String) v : "";
+                if (json.isEmpty()) throw new Exception();
+                JSONObject a = new JSONObject(json);
+                if (a.optString("content").length() < 200) throw new Exception();
+                ReaderActivity.article = a;
+                ReaderActivity.pageUrl = t.url();
+                startActivityForResult(new Intent(this, ReaderActivity.class), REQ_READER);
+            } catch (Exception e) {
+                Toast.makeText(this, "Tady čtečka nenašla článek", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    /** Zástupce webu na ploše (s ikonou webu, nebo s písmenem). */
+    private void addToHome() {
+        android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+        if (sm == null || !sm.isRequestPinShortcutSupported()) {
+            Toast.makeText(this, "Spouštěč neumí přidat zástupce", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String url = current.url();
+        String host = Uri.parse(url).getHost();
+        String title = current.web.getTitle();
+        if (title == null || title.isEmpty()) title = displayUrl(host);
+        int size = 288;
+        Bitmap icon = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(icon);
+        c.drawColor(0xFFF2F4F8);
+        Bitmap fav = Bookmarks.get(this).icon(host);
+        if (fav != null) {
+            int s = 120;
+            c.drawBitmap(fav, null, new android.graphics.Rect((size - s) / 2, (size - s) / 2, (size + s) / 2, (size + s) / 2),
+                    new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+        } else {
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setColor(0xFF1E5BE6);
+            p.setTextSize(110);
+            p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            p.setTextAlign(android.graphics.Paint.Align.CENTER);
+            String base = host == null ? "?" : (host.startsWith("www.") ? host.substring(4) : host);
+            c.drawText(base.substring(0, 1).toUpperCase(), size / 2f, size / 2f + 38, p);
+        }
+        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(this, BrowserActivity.class);
+        android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(this, "web-" + url.hashCode())
+                .setShortLabel(title.length() > 24 ? title.substring(0, 24) : title)
+                .setLongLabel(title)
+                .setIcon(android.graphics.drawable.Icon.createWithAdaptiveBitmap(icon))
+                .setIntent(open)
+                .build();
+        sm.requestPinShortcut(info, null);
+    }
+
+    /** Stránka jako jeden soubor (MHTML) pro čtení bez internetu – seznam je ve Stahování. */
+    private void savePage() {
+        java.io.File dir = new java.io.File(getFilesDir(), "pages");
+        dir.mkdirs();
+        String host = current.pageHost == null ? "stranka" : current.pageHost.replaceAll("[^a-zA-Z0-9.-]", "_");
+        java.io.File f = new java.io.File(dir, host + "-" + System.currentTimeMillis() + ".mht");
+        String title = current.web.getTitle();
+        current.web.saveWebArchive(f.getPath(), false, path -> {
+            if (path == null) {
+                Toast.makeText(this, "Stránku se nepovedlo uložit", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            DownloadsActivity.rememberPage(this, path, title == null || title.isEmpty() ? host : title);
+            Toast.makeText(this, "Uloženo – najdeš ve Stahování", Toast.LENGTH_SHORT).show();
+        });
     }
 
     // ------------------------------------------------------------------ stahování videí
@@ -1550,6 +1684,8 @@ public class BrowserActivity extends Activity {
                 case "blob":
                 case "javascript":
                     return false;
+                case "file":
+                    return !tab.offline;
                 case "intent":
                     openIntentUri(view, uri.toString());
                     return true;
@@ -1690,8 +1826,93 @@ public class BrowserActivity extends Activity {
             + "if(/(auto|scroll|overlay)/.test(s.overflowY)&&e.scrollHeight>e.clientHeight+1&&e.scrollTop>0)return 1;e=e.parentElement;}"
             + "var se=document.scrollingElement||document.documentElement;return (se&&se.scrollTop>0)||window.scrollY>0?1:0;})";
 
+    private float edgeX = -1;
+    private int edgeSide;      // -1 levý okraj (zpět), 1 pravý (vpřed)
+    private TextView edgeArrow;
+
+    /** Tah od okraje displeje: zleva zpět, zprava vpřed v historii stránky. */
+    private void onEdgeTouch(PWebView w, MotionEvent ev) {
+        int width = w.getWidth();
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                edgeX = -1;
+                if (!Prefs.edgeSwipe(this)) return;
+                if (ev.getX() < dp(22) && !gestureNav()) {
+                    edgeX = ev.getX();
+                    edgeSide = -1;
+                } else if (ev.getX() > width - dp(22)) {
+                    edgeX = ev.getX();
+                    edgeSide = 1;
+                }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (edgeX < 0) return;
+                float dx = (ev.getX() - edgeX) * -edgeSide;
+                showEdge(dx < 0 ? 0 : dx, w);
+                break;
+            case MotionEvent.ACTION_UP: {
+                if (edgeX < 0) return;
+                float d = (ev.getX() - edgeX) * -edgeSide;
+                if (d > width * 0.25f) {
+                    if (edgeSide < 0 && w.canGoBack()) w.goBack();
+                    else if (edgeSide > 0 && w.canGoForward()) w.goForward();
+                }
+                edgeX = -1;
+                showEdge(0, w);
+                break;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                edgeX = -1;
+                showEdge(0, w);
+                break;
+        }
+    }
+
+    private void showEdge(float d, PWebView w) {
+        if (edgeArrow == null) {
+            edgeArrow = Ui.text(this, "", 22, Ui.TEXT);
+            edgeArrow.setGravity(Gravity.CENTER);
+            edgeArrow.setBackground(Ui.round(0xE01E2026, dp(24)));
+            edgeArrow.setElevation(dp(6));
+            webHolder.addView(edgeArrow, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER_VERTICAL));
+        }
+        if (d < dp(12)) {
+            edgeArrow.setVisibility(View.GONE);
+            return;
+        }
+        boolean can = edgeSide < 0 ? w.canGoBack() : w.canGoForward();
+        edgeArrow.setText(edgeSide < 0 ? "‹" : "›");
+        edgeArrow.setTextColor(can ? Ui.ACCENT_LIGHT : Ui.TEXT_DIM);
+        edgeArrow.setVisibility(View.VISIBLE);
+        float shift = Math.min(d * 0.4f, dp(56));
+        edgeArrow.setTranslationX(edgeSide < 0 ? shift - dp(48) : webHolder.getWidth() - shift);
+        edgeArrow.setAlpha(Math.min(1f, d / (w.getWidth() * 0.25f)));
+        edgeArrow.setScaleX(d > w.getWidth() * 0.25f ? 1.15f : 1f);
+        edgeArrow.setScaleY(edgeArrow.getScaleX());
+    }
+
+    /** Navigace gesty – levý okraj patří systémovému „zpět“ (to v prohlížeči stejně vrací stránku). */
+    private boolean gestureNav() {
+        try {
+            return android.provider.Settings.Secure.getInt(getContentResolver(), "navigation_mode", 0) == 2;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void edgeExclusion(View w) {
+        if (Build.VERSION.SDK_INT < 29 || !Prefs.edgeSwipe(this) || !gestureNav()) return;
+        // pravý okraj (vpřed) vyjmout ze systémového gesta „zpět“ – max. 200 dp výšky uprostřed
+        int h = w.getHeight(), band = dp(200);
+        java.util.List<android.graphics.Rect> r = new ArrayList<>();
+        r.add(new android.graphics.Rect(w.getWidth() - dp(24), (h - band) / 2, w.getWidth(), (h + band) / 2));
+        w.setSystemGestureExclusionRects(r);
+    }
+
     private boolean onWebTouch(View v, MotionEvent ev) {
-        if (!(v instanceof PWebView) || !Prefs.pullRefresh(this)) return false;
+        if (!(v instanceof PWebView)) return false;
+        onEdgeTouch((PWebView) v, ev);
+        if (!Prefs.pullRefresh(this)) return false;
         PWebView w = (PWebView) v;
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
@@ -1973,6 +2194,18 @@ public class BrowserActivity extends Activity {
             fullscreen.addView(view, new FrameLayout.LayoutParams(-1, -1));
             fullscreen.setVisibility(View.VISIBLE);
             setSystemBarsHidden(true);
+            pipRatio = new android.util.Rational(16, 9);
+            tab.web.evaluateJavascript("(function(){var v=document.fullscreenElement;v=v&&(v.tagName==='VIDEO'?v:v.querySelector('video'));"
+                    + "return v&&v.videoWidth?v.videoWidth+'x'+v.videoHeight:'';})()", r -> {
+                String[] wh = r.replace("\"", "").split("x");
+                if (wh.length == 2) {
+                    try {
+                        pipRatio = new android.util.Rational(Integer.parseInt(wh[0]), Integer.parseInt(wh[1]));
+                    } catch (Exception ignored) {
+                    }
+                }
+                updatePipParams(true);
+            });
         }
 
         @Override
@@ -1995,13 +2228,151 @@ public class BrowserActivity extends Activity {
 
         @Override
         public void onPermissionRequest(PermissionRequest request) {
-            request.deny();   // kamera / mikrofon zatím ne
+            main.post(() -> askWebPermission(tab, request));
         }
 
         @Override
         public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-            callback.invoke(origin, false, false);
+            String host = Uri.parse(origin).getHost();
+            askPermission(tab, host, new String[]{"location"}, allowed -> {
+                if (!allowed.contains("location")) {
+                    callback.invoke(origin, false, false);
+                    return;
+                }
+                needRuntime(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION},
+                        ok -> callback.invoke(origin, ok, false));
+            });
         }
+    }
+
+    // ------------------------------------------------------------------ oprávnění webů
+
+    private static final java.util.Map<String, String> PERM_NAMES = new java.util.HashMap<>();
+
+    static {
+        PERM_NAMES.put("camera", "kameru");
+        PERM_NAMES.put("mic", "mikrofon");
+        PERM_NAMES.put("location", "polohu");
+        PERM_NAMES.put("drm", "přehrávání chráněného obsahu (DRM)");
+    }
+
+    private interface OnAllowed {
+        void done(java.util.Set<String> allowed);
+    }
+
+    private void askWebPermission(Tab tab, PermissionRequest request) {
+        String host = request.getOrigin().getHost();
+        java.util.List<String> types = new ArrayList<>();
+        for (String r : request.getResources()) {
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) types.add("camera");
+            else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) types.add("mic");
+            else if (PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(r)) types.add("drm");
+        }
+        if (types.isEmpty()) {
+            request.deny();
+            return;
+        }
+        askPermission(tab, host, types.toArray(new String[0]), allowed -> {
+            java.util.List<String> runtime = new ArrayList<>();
+            if (allowed.contains("camera")) runtime.add(android.Manifest.permission.CAMERA);
+            if (allowed.contains("mic")) {
+                runtime.add(android.Manifest.permission.RECORD_AUDIO);
+                runtime.add(android.Manifest.permission.MODIFY_AUDIO_SETTINGS);
+            }
+            needRuntime(runtime.toArray(new String[0]), ok -> {
+                java.util.List<String> grant = new ArrayList<>();
+                for (String r : request.getResources()) {
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && allowed.contains("camera") && ok) grant.add(r);
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && allowed.contains("mic") && ok) grant.add(r);
+                    if (PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(r) && allowed.contains("drm")) grant.add(r);
+                }
+                if (grant.isEmpty()) request.deny();
+                else request.grant(grant.toArray(new String[0]));
+            });
+        });
+    }
+
+    /** Zeptá se (nebo použije zapamatovanou volbu) na oprávnění pro web. */
+    private void askPermission(Tab tab, String host, String[] types, OnAllowed done) {
+        android.content.SharedPreferences sp = Prefs.perms(this);
+        java.util.Set<String> allowed = new java.util.HashSet<>();
+        java.util.List<String> ask = new ArrayList<>();
+        for (String t : types) {
+            String key = host + "|" + t;
+            if (!tab.priv && sp.contains(key)) {
+                if (sp.getBoolean(key, false)) allowed.add(t);
+            } else {
+                ask.add(t);
+            }
+        }
+        if (ask.isEmpty()) {
+            done.done(allowed);
+            return;
+        }
+        StringBuilder what = new StringBuilder();
+        for (int i = 0; i < ask.size(); i++) {
+            if (i > 0) what.append(i == ask.size() - 1 ? " a " : ", ");
+            what.append(PERM_NAMES.get(ask.get(i)));
+        }
+        android.widget.CheckBox remember = new android.widget.CheckBox(this);
+        remember.setText("Zapamatovat pro tenhle web");
+        remember.setChecked(true);
+        remember.setTextColor(Ui.TEXT);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(18), dp(4), dp(18), 0);
+        if (!tab.priv) box.addView(remember);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(displayUrl(host) + " chce použít " + what)
+                .setView(box)
+                .setPositiveButton("Povolit", (d, w) -> {
+                    for (String t : ask) {
+                        allowed.add(t);
+                        if (!tab.priv && remember.isChecked()) sp.edit().putBoolean(host + "|" + t, true).apply();
+                    }
+                    done.done(allowed);
+                })
+                .setNegativeButton("Zakázat", (d, w) -> {
+                    if (!tab.priv && remember.isChecked()) for (String t : ask) sp.edit().putBoolean(host + "|" + t, false).apply();
+                    done.done(allowed);
+                })
+                .setOnCancelListener(d -> done.done(allowed))
+                .show();
+    }
+
+    private interface OnOk {
+        void done(boolean ok);
+    }
+
+    private static final int REQ_PERM = 40;
+    private OnOk pendingPerm;
+
+    /** Systémová oprávnění Androidu (kamera, mikrofon, poloha) – zeptá se jen poprvé. */
+    private void needRuntime(String[] perms, OnOk done) {
+        java.util.List<String> missing = new ArrayList<>();
+        for (String p : perms) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) missing.add(p);
+        if (missing.isEmpty()) {
+            done.done(true);
+            return;
+        }
+        if (pendingPerm != null) pendingPerm.done(false);
+        pendingPerm = done;
+        requestPermissions(missing.toArray(new String[0]), REQ_PERM);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(req, perms, results);
+        if (req != REQ_PERM || pendingPerm == null) return;
+        boolean ok = results.length > 0;
+        for (int i = 0; i < results.length; i++) {
+            // MODIFY_AUDIO_SETTINGS je „normal“ – nevadí, když chybí v odpovědi
+            if (results[i] != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    && !android.Manifest.permission.MODIFY_AUDIO_SETTINGS.equals(perms[i])
+                    && !android.Manifest.permission.ACCESS_FINE_LOCATION.equals(perms[i])) ok = false;
+        }
+        OnOk d = pendingPerm;
+        pendingPerm = null;
+        d.done(ok);
     }
 
     private void hideCustomView() {
@@ -2012,6 +2383,80 @@ public class BrowserActivity extends Activity {
         if (customCallback != null) customCallback.onCustomViewHidden();
         customCallback = null;
         setSystemBarsHidden(false);
+        updatePipParams(false);
+    }
+
+    // ------------------------------------------------------------------ obraz v obraze
+
+    private android.util.Rational pipRatio = new android.util.Rational(16, 9);
+
+    private android.app.PictureInPictureParams pipParams(boolean auto) {
+        android.util.Rational r = pipRatio;
+        double v = r.doubleValue();
+        if (v > 2.39) r = new android.util.Rational(239, 100);
+        if (v < 1 / 2.39) r = new android.util.Rational(100, 239);
+        android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder().setAspectRatio(r);
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(auto).setSeamlessResizeEnabled(true);
+        return b.build();
+    }
+
+    /** Na Androidu 12+ přejde video na celé obrazovce do okénka samo, když odejdeš z aplikace. */
+    private void updatePipParams(boolean fullscreenVideo) {
+        if (Build.VERSION.SDK_INT < 26 || !getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return;
+        try {
+            setPictureInPictureParams(pipParams(fullscreenVideo));
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (customView != null && Build.VERSION.SDK_INT >= 26 && Build.VERSION.SDK_INT < 31
+                && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            try {
+                enterPictureInPictureMode(pipParams(true));
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /** Obraz v obraze ručně (z menu): video na stránce na celou obrazovku a do okénka. */
+    private void startPip() {
+        if (Build.VERSION.SDK_INT < 26 || !getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(this, "Telefon obraz v obraze neumí", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        current.web.evaluateJavascript("(function(){var vs=document.querySelectorAll('video'),best=null;"
+                + "for(var i=0;i<vs.length;i++){var v=vs[i];if(!best||(!v.paused&&best.paused)||v.clientWidth*v.clientHeight>best.clientWidth*best.clientHeight)best=v;}"
+                + "if(!best)return '';pipVid=best;return best.videoWidth+'x'+best.videoHeight;})()", r -> {
+            String[] wh = r.replace("\"", "").split("x");
+            if (wh.length != 2) {
+                Toast.makeText(this, "Na stránce není video", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            try {
+                pipRatio = new android.util.Rational(Math.max(1, Integer.parseInt(wh[0])), Math.max(1, Integer.parseInt(wh[1])));
+            } catch (Exception ignored) {
+            }
+            // video na celou obrazovku stránky, ať je v okénku jen ono
+            current.web.evaluateJavascript("(function(){var v=window.pipVid;if(!v)return;v.play&&v.play();"
+                    + "(v.requestFullscreen||v.webkitRequestFullscreen).call(v);})()", x -> main.postDelayed(() -> {
+                try {
+                    enterPictureInPictureMode(pipParams(customView != null));
+                } catch (Exception ignored) {
+                }
+            }, 400));
+        });
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration cfg) {
+        super.onPictureInPictureModeChanged(inPip, cfg);
+        if (!inPip && customView != null && !hasWindowFocus()) {
+            // okénko zavřené – video zastavit
+            current.web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){m.pause();});", null);
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -2074,6 +2519,18 @@ public class BrowserActivity extends Activity {
         if (req == REQ_FILE) {
             if (fileCallback != null) fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
             fileCallback = null;
+        } else if (req == REQ_READER && res == RESULT_OK && data != null) {
+            String url = data.getStringExtra(ReaderActivity.EXTRA_URL);
+            if (url != null) current.web.loadUrl(url);
+        } else if (req == REQ_DOWNLOADS && res == RESULT_OK && data != null) {
+            String file = data.getStringExtra(DownloadsActivity.EXTRA_PAGE);
+            if (file != null) {
+                Tab t = newTab(null);
+                t.web.getSettings().setAllowFileAccess(true);
+                t.offline = true;
+                t.web.loadUrl(Uri.fromFile(new java.io.File(file)).toString());
+                switchTo(t);
+            }
         } else if ((req == REQ_HISTORY || req == REQ_BOOKMARKS) && res == RESULT_OK && data != null) {
             String url = data.getStringExtra(HistoryActivity.EXTRA_URL);
             if (url == null) return;
@@ -2102,14 +2559,36 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        isResumed = false;
         saveSession();
         CookieManager.getInstance().flush();
-        if (current != null) current.web.onPause();
+        if (current == null) return;
+        if (isInPictureInPictureMode()) return;    // video běží v okénku
+        if (Prefs.bgAudio(this)) {
+            Tab t = current;
+            t.web.evaluateJavascript("(function(){var m=document.querySelectorAll('video,audio');for(var i=0;i<m.length;i++)"
+                    + "if(!m[i].paused&&!m[i].muted)return 1;return 0;})()", r -> {
+                if ("1".equals(r) && !hasWindowFocus() && !isResumed) {
+                    String title = t.web.getTitle();
+                    MediaService.onPause = () -> main.post(() -> t.web.evaluateJavascript(
+                            "document.querySelectorAll('video,audio').forEach(function(m){m.pause();});", null));
+                    MediaService.start(this, title);
+                } else if (!isResumed) {
+                    t.web.onPause();
+                }
+            });
+        } else {
+            current.web.onPause();
+        }
     }
+
+    private boolean isResumed;
 
     @Override
     protected void onResume() {
         super.onResume();
+        isResumed = true;
+        MediaService.stop(this);
         if (current != null) current.web.onResume();
         for (Tab t : tabs) syncScripts(t);   // po návratu z obrazovky Rozšíření
         loadPrefs();                         // po návratu z Nastavení

@@ -270,6 +270,23 @@ public class SettingsActivity extends Activity {
         toggle(c, "Jen HTTPS", Prefs.httpsOnly(this), v -> put(Prefs.HTTPS_ONLY, v));
         note(c, "Adresy http:// se otevřou zabezpečeně. Když web HTTPS neumí, zeptá se, jestli ho otevřít i tak.");
 
+        c = card("Oprávnění webů");
+        note(c, "Kamera, mikrofon, poloha a chráněný obsah se povolují jen po dotazu, pro každý web zvlášť.");
+        android.content.SharedPreferences perms = Prefs.perms(this);
+        java.util.List<String> keys = new java.util.ArrayList<>(perms.getAll().keySet());
+        java.util.Collections.sort(keys);
+        if (keys.isEmpty()) note(c, "Zatím žádný web nic nemá.");
+        for (String k : keys) {
+            String[] hk = k.split("\\|");
+            if (hk.length != 2) continue;
+            String what = hk[1].equals("camera") ? "kamera" : hk[1].equals("mic") ? "mikrofon" : hk[1].equals("location") ? "poloha" : "DRM";
+            boolean allow = perms.getBoolean(k, false);
+            button(c, hk[0] + " · " + what + ": " + (allow ? "povoleno" : "zakázáno") + "  ✕", false, () -> {
+                perms.edit().remove(k).apply();
+                showSection(Section.PRIVACY);
+            });
+        }
+
         c = card("Při ukončení (⏻ v menu) smazat");
         toggle(c, "Historii", Prefs.clear(this, Prefs.CLEAR_HISTORY), v -> put(Prefs.CLEAR_HISTORY, v));
         toggle(c, "Cookies a data webů (odhlásí tě)", Prefs.clear(this, Prefs.CLEAR_COOKIES), v -> put(Prefs.CLEAR_COOKIES, v));
@@ -307,6 +324,8 @@ public class SettingsActivity extends Activity {
         toggle(c, "Schovat lištu při rolování dolů", Prefs.hideBar(this), v -> put(Prefs.HIDE_BAR, v));
         toggle(c, "Přepínat panely tahem po adrese", Prefs.swipeTabs(this), v -> put(Prefs.SWIPE_TABS, v));
         toggle(c, "Obnovit stránku tažením dolů", Prefs.pullRefresh(this), v -> put(Prefs.PULL_REFRESH, v));
+        toggle(c, "Zpět a vpřed tahem od okraje", Prefs.edgeSwipe(this), v -> put(Prefs.EDGE_SWIPE, v));
+        note(c, "S navigací gesty patří levý okraj systémovému „zpět“ (v prohlížeči stejně vrací stránku); vpřed jde tahem od pravého okraje uprostřed výšky.");
 
         c = card("Stránky");
         slider(c, "Velikost písma", 50, 200, 10, Prefs.textZoom(this), "%", v -> prefs.edit().putInt(Prefs.TEXT_ZOOM, v).apply());
@@ -329,6 +348,17 @@ public class SettingsActivity extends Activity {
         note(c, "Bez JavaScriptu je většina webů rychlejší, ale spousta jich nebude fungovat.");
         toggle(c, "Vyskakovací okna i bez klepnutí", Prefs.popups(this), v -> put(Prefs.POPUPS, v));
         toggle(c, "Nové panely ve verzi pro počítač", Prefs.desktop(this), v -> put(Prefs.DESKTOP, v));
+
+        c = card("Video a zvuk");
+        toggle(c, "Přehrávat zvuk na pozadí", Prefs.bgAudio(this), v -> {
+            put(Prefs.BG_AUDIO, v);
+            if (v && Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 30);
+            }
+        });
+        note(c, "Hudba a podcasty hrají dál i po odchodu z aplikace (s oznámením, kde jde přehrávání pozastavit). Weby se tím dozvídají, že je stránka pořád vidět.");
+        note(c, "Video na celou obrazovku přejde při odchodu z aplikace do okénka (obraz v obraze). Ručně: menu → Obraz v obraze.");
     }
 
     /** Systémová obrazovka výběru služby automatického vyplňování (nemá veřejnou akci – zkouší se postupně). */

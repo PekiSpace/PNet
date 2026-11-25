@@ -28,13 +28,13 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleRelease
 
-      - name: Kontrola oprávnění (povolený je jen INTERNET)
+      - name: Kontrola oprávnění (jen ta z allowed-permissions.txt)
         run: |
           AAPT2=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt2
           for APK in app/build/outputs/apk/release/*.apk; do
             echo "== $APK"
             "$AAPT2" dump permissions "$APK" | tee perms.txt
-            EXTRA=$(grep -oP "uses-permission: name='\K[^']+" perms.txt | grep -vx "android.permission.INTERNET" || true)
+            EXTRA=$(grep -oP "uses-permission: name='\K[^']+" perms.txt | grep -vxF -f allowed-permissions.txt || true)
             if [ -n "$EXTRA" ]; then
               echo "::error::$APK obsahuje nečekaná oprávnění: $EXTRA"
               exit 1

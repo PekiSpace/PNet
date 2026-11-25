@@ -19,6 +19,8 @@ final class Prefs {
     static final String RESTORE_TABS = "restore_tabs";
     static final String AUTOFILL = "autofill";
     static final String HTTPS_ONLY = "https_only";
+    static final String BG_AUDIO = "bg_audio";
+    static final String EDGE_SWIPE = "edge_swipe";
     static final String PULL_REFRESH = "pull_refresh";
     static final String CLEAR_HISTORY = "clear_history";
     static final String CLEAR_COOKIES = "clear_cookies";
@@ -99,6 +101,19 @@ final class Prefs {
 
     static boolean httpsOnly(Context c) {
         return of(c).getBoolean(HTTPS_ONLY, true);
+    }
+
+    static boolean bgAudio(Context c) {
+        return of(c).getBoolean(BG_AUDIO, false);
+    }
+
+    static boolean edgeSwipe(Context c) {
+        return of(c).getBoolean(EDGE_SWIPE, true);
+    }
+
+    // oprávnění webů: „host|camera“ → true/false
+    static android.content.SharedPreferences perms(Context c) {
+        return c.getSharedPreferences("perms", Context.MODE_PRIVATE);
     }
 
     static boolean pullRefresh(Context c) {
