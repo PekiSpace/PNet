@@ -20,10 +20,9 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.Menu;
-import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.inputmethod.EditorInfo;
@@ -42,7 +41,8 @@ import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
+import android.widget.ImageView;
+import org.json.JSONObject;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -257,6 +257,15 @@ public class BrowserActivity extends Activity {
         urlField.setOnTouchListener(this::onUrlTouch);
         toolbar.addView(urlField, new LinearLayout.LayoutParams(0, -2, 1f));
 
+        ImageView plus = icon(R.drawable.ic_add, Ui.TEXT);
+        plus.setOnClickListener(v -> {
+            switchTo(newTab(HOME));
+            focusUrl();
+        });
+        LinearLayout.LayoutParams plp2 = new LinearLayout.LayoutParams(dp(40), dp(40));
+        plp2.leftMargin = dp(6);
+        toolbar.addView(plus, plp2);
+
         tabsButton = Ui.text(this, "1", 13, Ui.TEXT);
         tabsButton.setGravity(Gravity.CENTER);
         GradientDrawable box = new GradientDrawable();
@@ -265,13 +274,13 @@ public class BrowserActivity extends Activity {
         tabsButton.setBackground(box);
         tabsButton.setOnClickListener(v -> showTabs());
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(24), dp(24));
-        tlp.leftMargin = dp(14);
-        tlp.rightMargin = dp(6);
+        tlp.leftMargin = dp(6);
+        tlp.rightMargin = dp(4);
         toolbar.addView(tabsButton, tlp);
 
-        TextView menu = Ui.iconButton(this, "⋮", null);
-        menu.setOnClickListener(v -> showMenu(v));
-        toolbar.addView(menu);
+        ImageView menu = icon(R.drawable.ic_more_vert, Ui.TEXT);
+        menu.setOnClickListener(v -> showMenu());
+        toolbar.addView(menu, new LinearLayout.LayoutParams(dp(44), dp(40)));
 
         // --- hledání na stránce (místo spodní lišty)
         findBar = new LinearLayout(this);
@@ -357,6 +366,11 @@ public class BrowserActivity extends Activity {
                     });
         }
         w.addJavascriptInterface(filters.bridge, "PekiCos");
+        if (DOC_START) {
+            // sběr videí na X (pro „Stáhnout video“)
+            WebViewCompat.addDocumentStartJavaScript(w, xVideoScript(), new java.util.HashSet<>(java.util.Arrays.asList(
+                    "https://x.com", "https://*.x.com", "https://twitter.com", "https://*.twitter.com")));
+        }
         syncScripts(t);
         w.setDownloadListener((dlUrl, ua, disposition, mime, length) -> download(dlUrl, ua, disposition, mime));
         w.setOnScrollChangeListener((v, x, y, ox, oy) -> {
@@ -521,6 +535,23 @@ public class BrowserActivity extends Activity {
             });
         });
         return true;
+    }
+
+    private String xVideoJs;
+
+    private String xVideoScript() {
+        if (xVideoJs == null) {
+            try (java.io.InputStream in = getAssets().open("xvideo.js")) {
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                xVideoJs = b.toString("UTF-8");
+            } catch (java.io.IOException e) {
+                xVideoJs = "";
+            }
+        }
+        return xVideoJs;
     }
 
     private static final boolean DOC_START = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
@@ -780,33 +811,200 @@ public class BrowserActivity extends Activity {
 
     // ------------------------------------------------------------------ menu
 
-    private void showMenu(View anchor) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        Menu m = pm.getMenu();
-        m.add(0, 1, 0, "Vpřed").setEnabled(current.web.canGoForward());
-        m.add(0, 2, 0, "Obnovit");
-        m.add(0, 3, 0, "Nový panel");
-        m.add(0, 4, 0, "Historie");
-        m.add(0, 5, 0, "Najít na stránce");
-        m.add(0, 6, 0, "Verze pro počítač").setCheckable(true).setChecked(current.desktop);
-        m.add(0, 7, 0, "Sdílet");
-        m.add(0, 8, 0, "Otevřít v jiné aplikaci");
-        m.add(0, 9, 0, "Zavřít panel");
-        String host = current.pageHost;
-        if (filters.isEnabled() && host != null && !isHome(current)) {
-            m.add(0, 10, 0, "Blokovat na " + displayUrl(host) + " (" + current.blocked.get() + ")")
-                    .setCheckable(true).setChecked(!filters.isSiteOff(host));
-        }
-        if (filters.isEnabled() && host != null && !isHome(current)) m.add(0, 13, 0, "Zablokované požadavky");
-        if (!isHome(current) && Prefs.autofill(this)) m.add(0, 14, 0, "Vyplnit přihlášení");
-        m.add(0, 11, 0, "Nastavení");
-        pm.setOnMenuItemClickListener(this::onMenu);
-        pm.show();
+    private ImageView icon(int res, int color) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(res);
+        iv.setColorFilter(color);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        iv.setBackground(Ui.round(0x00000000, dp(20)));
+        iv.setClickable(true);
+        return iv;
     }
 
-    private boolean onMenu(MenuItem item) {
+    /** Menu jako panel vysunutý zdola: dlaždice, řádky a karta aktuální stránky. */
+    private void showMenu() {
+        hideKeyboard();
+        android.app.Dialog sheet = new android.app.Dialog(this);
+        sheet.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        boolean page = !isHome(current);
+        String host = current.pageHost;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(14), dp(8), dp(14), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF0B0C0F);
+        bg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
+        root.setBackground(bg);
+        View handle = new View(this);
+        handle.setBackground(Ui.round(0xFF5A5D66, dp(3)));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(40), dp(5));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = dp(12);
+        root.addView(handle, hlp);
+
+        // --- karta 1: dlaždice a obecné položky
+        LinearLayout c1 = sheetCard(root);
+        LinearLayout tiles = new LinearLayout(this);
+        tiles.setPadding(dp(10), dp(10), dp(10), dp(10));
+        sheetTile(tiles, R.drawable.ic_history, "Historie", sheet, 4);
+        sheetTile(tiles, R.drawable.ic_download, "Stahování", sheet, 15);
+        sheetTile(tiles, R.drawable.ic_extension, "Rozšíření", sheet, 16);
+        sheetTile(tiles, R.drawable.ic_shield, "Blokování", sheet, 17);
+        c1.addView(tiles);
+        sheetDivider(c1);
+        if (page && Prefs.autofill(this)) sheetRow(c1, R.drawable.ic_key, "Vyplnit přihlášení", sheet, 14);
+        sheetRow(c1, R.drawable.ic_settings, "Nastavení", sheet, 11);
+
+        // --- karta 2: aktuální stránka
+        if (page) {
+            LinearLayout c2 = sheetCard(root);
+            LinearLayout head = new LinearLayout(this);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(dp(20), dp(8), dp(8), dp(8));
+            head.setBackgroundColor(0xFF1A1C21);
+            String title = current.web.getTitle();
+            TextView name = Ui.line(this, host != null ? displayUrl(host) : (title == null ? "" : title), 18, Ui.TEXT);
+            head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (filters.isEnabled() && host != null) {
+                boolean on = !filters.isSiteOff(host);
+                LinearLayout shield = new LinearLayout(this);
+                shield.setGravity(Gravity.CENTER_VERTICAL);
+                shield.setPadding(dp(8), dp(6), dp(8), dp(6));
+                shield.setClickable(true);
+                ImageView si = new ImageView(this);
+                si.setImageResource(on ? R.drawable.ic_shield : R.drawable.ic_remove_moderator);
+                si.setColorFilter(on ? Ui.ACCENT_LIGHT : Ui.TEXT_DIM);
+                shield.addView(si, new LinearLayout.LayoutParams(dp(26), dp(26)));
+                if (on) {
+                    TextView cnt = Ui.text(this, String.valueOf(current.blocked.get()), 13, Ui.ACCENT_LIGHT);
+                    cnt.setPadding(dp(4), 0, 0, 0);
+                    shield.addView(cnt);
+                }
+                shield.setOnClickListener(v -> {
+                    sheet.dismiss();
+                    onMenu(10);
+                    Toast.makeText(this, on ? "Blokování na " + displayUrl(host) + " vypnuto" : "Blokování zapnuto", Toast.LENGTH_SHORT).show();
+                });
+                head.addView(shield);
+            }
+            ImageView share = icon(R.drawable.ic_share, Ui.TEXT);
+            share.setOnClickListener(v -> {
+                sheet.dismiss();
+                onMenu(7);
+            });
+            head.addView(share, new LinearLayout.LayoutParams(dp(48), dp(44)));
+            c2.addView(head);
+
+            sheetRow(c2, R.drawable.ic_search, "Najít na stránce", sheet, 5);
+            sheetRow(c2, R.drawable.ic_movie, "Stáhnout video", sheet, 18);
+            TextView desk = sheetRow(c2, R.drawable.ic_desktop_windows, "Verze pro počítač", sheet, 6);
+            if (current.desktop) desk.setTextColor(Ui.ACCENT_LIGHT);
+            if (filters.isEnabled() && host != null) sheetRow(c2, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
+            sheetRow(c2, R.drawable.ic_open_in_new, "Otevřít v jiné aplikaci", sheet, 8);
+
+            // spodní řada ikon
+            sheetDivider(c2);
+            LinearLayout bar = new LinearLayout(this);
+            bar.setPadding(dp(8), dp(4), dp(8), dp(8));
+            sheetIcon(bar, R.drawable.ic_arrow_forward, sheet, 1, current.web.canGoForward());
+            sheetIcon(bar, R.drawable.ic_refresh, sheet, 2, true);
+            sheetIcon(bar, R.drawable.ic_close, sheet, 9, true);
+            sheetIcon(bar, R.drawable.ic_power_settings_new, sheet, 19, true);
+            c2.addView(bar);
+        }
+
+        sheet.setContentView(root);
+        android.view.Window w = sheet.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.setDimAmount(0.5f);
+            w.setWindowAnimations(android.R.style.Animation_InputMethod);
+        }
+        sheet.show();
+    }
+
+    private LinearLayout sheetCard(LinearLayout root) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(Ui.round(0xFF15171B, dp(24)));
+        c.setClipToOutline(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(12);
+        root.addView(c, lp);
+        return c;
+    }
+
+    private void sheetDivider(LinearLayout parent) {
+        View d = new View(this);
+        d.setBackgroundColor(0xFF2A2D33);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
+        lp.leftMargin = dp(16);
+        lp.rightMargin = dp(16);
+        parent.addView(d, lp);
+    }
+
+    private void sheetTile(LinearLayout row, int icon, String label, android.app.Dialog sheet, int action) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(14), 0, dp(12));
+        t.setBackground(Ui.round(0xFF1E2026, dp(20)));
+        t.setClickable(true);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(icon);
+        iv.setColorFilter(Ui.ACCENT_LIGHT);
+        t.addView(iv, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        TextView tv = Ui.line(this, label, 13, Ui.TEXT);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(4), dp(8), dp(4), 0);
+        t.addView(tv);
+        t.setOnClickListener(v -> {
+            sheet.dismiss();
+            onMenu(action);
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.leftMargin = dp(4);
+        lp.rightMargin = dp(4);
+        row.addView(t, lp);
+    }
+
+    private TextView sheetRow(LinearLayout parent, int icon, String label, android.app.Dialog sheet, int action) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(20), dp(14), dp(20), dp(14));
+        r.setClickable(true);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(icon);
+        iv.setColorFilter(Ui.TEXT);
+        r.addView(iv, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        TextView tv = Ui.line(this, label, 17, Ui.TEXT);
+        tv.setPadding(dp(20), 0, 0, 0);
+        r.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+        r.setOnClickListener(v -> {
+            sheet.dismiss();
+            onMenu(action);
+        });
+        parent.addView(r);
+        return tv;
+    }
+
+    private void sheetIcon(LinearLayout bar, int icon, android.app.Dialog sheet, int action, boolean enabled) {
+        ImageView iv = icon(icon, Ui.TEXT);
+        iv.setAlpha(enabled ? 1f : 0.3f);
+        iv.setEnabled(enabled);
+        iv.setOnClickListener(v -> {
+            sheet.dismiss();
+            onMenu(action);
+        });
+        bar.addView(iv, new LinearLayout.LayoutParams(0, dp(52), 1f));
+    }
+
+    private boolean onMenu(int action) {
         String url = current.url();
-        switch (item.getItemId()) {
+        switch (action) {
             case 1:
                 current.web.goForward();
                 return true;
@@ -857,8 +1055,80 @@ public class BrowserActivity extends Activity {
             case 14:
                 requestAutofill();
                 return true;
+            case 15:
+                startActivity(new Intent(this, DownloadsActivity.class));
+                return true;
+            case 16:
+                startActivity(new Intent(this, ExtensionsActivity.class));
+                return true;
+            case 17:
+                startActivity(new Intent(this, FiltersActivity.class));
+                return true;
+            case 18:
+                findVideos();
+                return true;
+            case 19:
+                saveSession();
+                finishAndRemoveTask();
+                return true;
         }
         return false;
+    }
+
+    // ------------------------------------------------------------------ stahování videí
+
+    private static final String FIND_VIDEOS = "(function(){var out=[],seen={};"
+            + "var x=window.__pekiX;if(x){for(var i=x.order.length-1;i>=0;i--){var v=x.store[x.order[i]];if(v&&!seen[v.url]){seen[v.url]=1;out.push(v);}}}"
+            + "document.querySelectorAll('video').forEach(function(v){var l=[v.currentSrc||v.src];"
+            + "v.querySelectorAll('source').forEach(function(s){l.push(s.src);});"
+            + "l.forEach(function(u){if(u&&/^https?:/.test(u)&&!seen[u]){seen[u]=1;out.push({url:u,text:document.title.slice(0,90),w:v.videoWidth,h:v.videoHeight,dur:Math.round((v.duration||0)*1000)});}});});"
+            + "return JSON.stringify(out);})()";
+
+    /** Najde videa na stránce (na X z dat timeline, jinde z prvků video) a nabídne stažení. */
+    private void findVideos() {
+        Tab t = current;
+        t.web.evaluateJavascript(FIND_VIDEOS, result -> {
+            List<JSONObject> videos = new ArrayList<>();
+            try {
+                Object v = new org.json.JSONTokener(result).nextValue();
+                org.json.JSONArray a = new org.json.JSONArray(v instanceof String ? (String) v : "[]");
+                for (int i = 0; i < a.length(); i++) videos.add(a.getJSONObject(i));
+            } catch (Exception ignored) {
+            }
+            if (videos.isEmpty()) {
+                boolean x = t.pageHost != null && (t.pageHost.endsWith("x.com") || t.pageHost.endsWith("twitter.com"));
+                Toast.makeText(this, x ? "Zatím žádné video – otevři příspěvek s videem (nebo stránku obnov)"
+                        : "Na stránce není video ke stažení", Toast.LENGTH_LONG).show();
+                return;
+            }
+            String[] labels = new String[videos.size()];
+            for (int i = 0; i < videos.size(); i++) {
+                JSONObject o = videos.get(i);
+                StringBuilder b = new StringBuilder();
+                if (!o.optString("user").isEmpty()) b.append('@').append(o.optString("user")).append(": ");
+                String text = o.optString("text");
+                b.append(text.isEmpty() ? "video" : text);
+                b.append("\n");
+                if (o.optInt("h") > 0) b.append(o.optInt("w")).append('×').append(o.optInt("h")).append(" · ");
+                long ms = o.optLong("dur");
+                if (ms > 0) b.append(ms / 60000).append(':').append(String.format(java.util.Locale.ROOT, "%02d", (ms / 1000) % 60));
+                if (o.optBoolean("gif")) b.append(" GIF");
+                labels[i] = b.toString().trim();
+            }
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Stáhnout video")
+                    .setItems(labels, (d, w) -> {
+                        JSONObject o = videos.get(w);
+                        String url = o.optString("url");
+                        String name = null;
+                        if (!o.optString("tweet").isEmpty()) {
+                            name = "x_" + o.optString("user").replaceAll("[^A-Za-z0-9_]", "") + "_" + o.optString("tweet") + ".mp4";
+                        }
+                        download(url, t.web.getSettings().getUserAgentString(), null, "video/mp4", name);
+                    })
+                    .setNegativeButton("Zavřít", null)
+                    .show();
+        });
     }
 
     /** Seznam zablokovaných požadavků na aktuální stránce (✕ zablokováno, ↪ nahrazeno). */
@@ -1239,12 +1509,16 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ stahování
 
     private void download(String url, String ua, String disposition, String mime) {
+        download(url, ua, disposition, mime, null);
+    }
+
+    private void download(String url, String ua, String disposition, String mime, String fileName) {
         if (url.startsWith("blob:") || url.startsWith("data:")) {
             Toast.makeText(this, "Tenhle typ stahování zatím neumím", Toast.LENGTH_SHORT).show();
             return;
         }
         try {
-            String name = URLUtil.guessFileName(url, disposition, mime);
+            String name = fileName != null ? fileName : URLUtil.guessFileName(url, disposition, mime);
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
             r.setMimeType(mime);
             r.addRequestHeader("User-Agent", ua);
@@ -1258,7 +1532,8 @@ public class BrowserActivity extends Activity {
                 // na Androidu 8–9 by veřejná složka chtěla oprávnění k úložišti
                 r.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name);
             }
-            ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
+            long id = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
+            DownloadsActivity.remember(this, id);
             Toast.makeText(this, "Stahuji " + name, Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             Toast.makeText(this, "Stažení se nepovedlo", Toast.LENGTH_SHORT).show();

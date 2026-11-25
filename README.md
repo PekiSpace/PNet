@@ -12,7 +12,8 @@ Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložení
 - vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování)
 - historie (hledání, mazání po jedné i celá), otevřené panely se pamatují a načítají se až při zobrazení
 - menu: vpřed, obnovit, nový panel, historie, najít na stránce, verze pro počítač, sdílet, otevřít v jiné aplikaci, zavřít panel
-- stahování přes systémového správce do složky Stažené
+- stahování přes systémového správce do složky Stažené, přehled stažených souborů; stahování videí z X/Twitteru (MP4 v nejvyšší kvalitě z dat timeline) i z prvků video na jiných webech
+- menu jako panel zdola (dlaždice, karta aktuální stránky, řada ikon), tlačítko + pro nový panel; ikony Material Symbols (Apache 2.0)
 - video na celou obrazovku, nahrávání souborů do formulářů
 - lze nastavit jako výchozí prohlížeč
 

@@ -112,6 +112,8 @@ public class SettingsActivity extends Activity {
                 () -> startActivity(new Intent(this, ExtensionsActivity.class)));
         addRow(more, "Historie", "Prohlížené stránky",
                 () -> startActivity(new Intent(this, HistoryActivity.class)));
+        addRow(more, "Stahování", "Stažené soubory a videa",
+                () -> startActivity(new Intent(this, DownloadsActivity.class)));
 
         LinearLayout c = card("Výchozí prohlížeč");
         note(c, "Odkazy z jiných aplikací se pak otevřou v PekiWebu.");

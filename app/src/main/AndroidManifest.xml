@@ -57,6 +57,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".DownloadsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".HistoryActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
