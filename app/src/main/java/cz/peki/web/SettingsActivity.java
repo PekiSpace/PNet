@@ -117,6 +117,18 @@ public class SettingsActivity extends Activity {
         addRow(more, "Stahování", "Stažené soubory a videa",
                 () -> startActivity(new Intent(this, DownloadsActivity.class)));
 
+        LinearLayout b = card("Záloha");
+        note(b, "Nastavení, oblíbené, seznamy filtrů, výjimky blokování, písmo po webech a rozšíření v jednom souboru. Historie a cookies se nezálohují.");
+        button(b, "Uložit zálohu", false, () -> {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/json").putExtra(Intent.EXTRA_TITLE, "pbrowser-zaloha.json");
+            startActivityForResult(i, REQ_BACKUP);
+        });
+        button(b, "Obnovit ze zálohy", false, () -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            startActivityForResult(i, REQ_RESTORE);
+        });
+
         LinearLayout c = card("Výchozí prohlížeč");
         note(c, "Odkazy z jiných aplikací se pak otevřou v PBrowseru.");
         button(c, "Nastavit jako výchozí", true, this::askDefaultBrowser);
@@ -255,6 +267,16 @@ public class SettingsActivity extends Activity {
         note(c, "Cookies třetích stran používají hlavně sledovací služby. Zapni je, jen když nějaké přihlášení bez nich nefunguje.");
         note(c, "Kamera, mikrofon a poloha se webům nepovolují. WebView nehlásí statistiky ani adresy Googlu (Safe Browsing).");
 
+        toggle(c, "Jen HTTPS", Prefs.httpsOnly(this), v -> put(Prefs.HTTPS_ONLY, v));
+        note(c, "Adresy http:// se otevřou zabezpečeně. Když web HTTPS neumí, zeptá se, jestli ho otevřít i tak.");
+
+        c = card("Při ukončení (⏻ v menu) smazat");
+        toggle(c, "Historii", Prefs.clear(this, Prefs.CLEAR_HISTORY), v -> put(Prefs.CLEAR_HISTORY, v));
+        toggle(c, "Cookies a data webů (odhlásí tě)", Prefs.clear(this, Prefs.CLEAR_COOKIES), v -> put(Prefs.CLEAR_COOKIES, v));
+        toggle(c, "Mezipaměť", Prefs.clear(this, Prefs.CLEAR_CACHE), v -> put(Prefs.CLEAR_CACHE, v));
+        toggle(c, "Otevřené panely", Prefs.clear(this, Prefs.CLEAR_TABS), v -> put(Prefs.CLEAR_TABS, v));
+        note(c, "Anonymní panely se mažou vždy, hned po zavření posledního.");
+
         c = card("Přihlašování");
         toggle(c, "Vyplňování ze správce hesel", Prefs.autofill(this), v -> put(Prefs.AUTOFILL, v));
         android.view.autofill.AutofillManager am = getSystemService(android.view.autofill.AutofillManager.class);
@@ -284,9 +306,17 @@ public class SettingsActivity extends Activity {
         LinearLayout c = card("Lišta");
         toggle(c, "Schovat lištu při rolování dolů", Prefs.hideBar(this), v -> put(Prefs.HIDE_BAR, v));
         toggle(c, "Přepínat panely tahem po adrese", Prefs.swipeTabs(this), v -> put(Prefs.SWIPE_TABS, v));
+        toggle(c, "Obnovit stránku tažením dolů", Prefs.pullRefresh(this), v -> put(Prefs.PULL_REFRESH, v));
 
         c = card("Stránky");
         slider(c, "Velikost písma", 50, 200, 10, Prefs.textZoom(this), "%", v -> prefs.edit().putInt(Prefs.TEXT_ZOOM, v).apply());
+        note(c, "Pro jednotlivé weby: menu → Velikost písma → Pamatovat pro web.");
+        int perSite = getSharedPreferences("zoom", MODE_PRIVATE).getAll().size();
+        if (perSite > 0) button(c, "Zapomenout písmo pro weby (" + perSite + ")", false, () -> {
+            getSharedPreferences("zoom", MODE_PRIVATE).edit().clear().apply();
+            toast("Hotovo");
+            showSection(Section.LOOK);
+        });
         if (Build.VERSION.SDK_INT >= 29) {
             toggle(c, "Tmavé weby", Prefs.darkWeb(this), v -> put(Prefs.DARK_WEB, v));
             note(c, "Weby bez vlastního tmavého režimu se automaticky ztmaví.");
@@ -311,6 +341,53 @@ public class SettingsActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    // ------------------------------------------------------------------ záloha
+
+    private static final int REQ_BACKUP = 11, REQ_RESTORE = 12;
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        android.net.Uri uri = data.getData();
+        if (req == REQ_BACKUP) {
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                out.write(Backup.export(this).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                toast("Záloha uložena");
+            } catch (Exception e) {
+                toast("Zálohu se nepovedlo uložit");
+            }
+        } else if (req == REQ_RESTORE) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Obnovit ze zálohy?")
+                    .setMessage("Nastavení, filtry a rozšíření se nahradí zálohou, oblíbené se přidají k současným. Aplikace se pak spustí znovu.")
+                    .setPositiveButton("Obnovit", (d, w) -> {
+                        try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                            Backup.restore(this, bo.toString("UTF-8"));
+                            restartApp();
+                        } catch (Exception e) {
+                            toast("Obnova se nepovedla: " + e.getMessage());
+                        }
+                    })
+                    .setNegativeButton("Zrušit", null)
+                    .show();
+        }
+    }
+
+    /** Nová nastavení se načtou až v novém procesu. */
+    private void restartApp() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(launch);
+        }
+        Runtime.getRuntime().exit(0);
     }
 
     // ------------------------------------------------------------------ výchozí prohlížeč

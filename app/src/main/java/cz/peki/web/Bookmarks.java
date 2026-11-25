@@ -367,6 +367,45 @@ final class Bookmarks extends SQLiteOpenHelper {
         return b.toString();
     }
 
+    // ------------------------------------------------------------------ záloha (JSON strom)
+
+    org.json.JSONArray tree(long parent) throws org.json.JSONException {
+        org.json.JSONArray a = new org.json.JSONArray();
+        for (Item i : list(parent)) {
+            org.json.JSONObject o = new org.json.JSONObject().put("title", i.title);
+            if (i.isFolder()) {
+                o.put("folder", true).put("children", tree(i.id));
+                if (isQuickAccess(i.id)) o.put("quick", true);
+            } else {
+                o.put("url", i.url);
+            }
+            a.put(o);
+        }
+        return a;
+    }
+
+    /** Přidá strom ze zálohy; složka Rychlý přístup se sloučí s tou stávající. Duplicity přeskočí. */
+    void importTree(org.json.JSONArray a, long parent) {
+        for (int k = 0; k < a.length(); k++) {
+            org.json.JSONObject o = a.optJSONObject(k);
+            if (o == null) continue;
+            if (o.optBoolean("folder")) {
+                long id;
+                if (o.optBoolean("quick")) id = quickAccess();
+                else {
+                    id = -1;
+                    for (Item i : list(parent)) if (i.isFolder() && i.title.equals(o.optString("title"))) id = i.id;
+                    if (id < 0) id = addFolder(parent, o.optString("title", "Složka"));
+                }
+                org.json.JSONArray ch = o.optJSONArray("children");
+                if (ch != null) importTree(ch, id);
+            } else {
+                String url = o.optString("url", null);
+                if (url != null && !existsIn(parent, url)) add(parent, o.optString("title", url), url);
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ ikony webů
 
     private File iconFile(String host) {

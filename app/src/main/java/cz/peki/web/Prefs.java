@@ -18,6 +18,12 @@ final class Prefs {
     static final String DESKTOP = "desktop";
     static final String RESTORE_TABS = "restore_tabs";
     static final String AUTOFILL = "autofill";
+    static final String HTTPS_ONLY = "https_only";
+    static final String PULL_REFRESH = "pull_refresh";
+    static final String CLEAR_HISTORY = "clear_history";
+    static final String CLEAR_COOKIES = "clear_cookies";
+    static final String CLEAR_CACHE = "clear_cache";
+    static final String CLEAR_TABS = "clear_tabs";
 
     /** Vyhledávače: klíč, název, adresa (dotaz se přidá na konec). */
     static final String[][] ENGINES = {
@@ -89,6 +95,36 @@ final class Prefs {
 
     static boolean autofill(Context c) {
         return of(c).getBoolean(AUTOFILL, true);
+    }
+
+    static boolean httpsOnly(Context c) {
+        return of(c).getBoolean(HTTPS_ONLY, true);
+    }
+
+    static boolean pullRefresh(Context c) {
+        return of(c).getBoolean(PULL_REFRESH, true);
+    }
+
+    static boolean clear(Context c, String key) {
+        return of(c).getBoolean(key, false);
+    }
+
+    /** Velikost písma pro konkrétní web (nebo výchozí). */
+    static int zoomFor(Context c, String host) {
+        int def = textZoom(c);
+        if (host == null) return def;
+        return c.getSharedPreferences("zoom", Context.MODE_PRIVATE).getInt(stripWww(host), def);
+    }
+
+    static void setZoomFor(Context c, String host, int zoom) {
+        if (host == null) return;
+        android.content.SharedPreferences z = c.getSharedPreferences("zoom", Context.MODE_PRIVATE);
+        if (zoom == textZoom(c)) z.edit().remove(stripWww(host)).apply();
+        else z.edit().putInt(stripWww(host), zoom).apply();
+    }
+
+    private static String stripWww(String h) {
+        return h.startsWith("www.") ? h.substring(4) : h;
     }
 
     static boolean restoreTabs(Context c) {

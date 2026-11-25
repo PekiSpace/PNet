@@ -58,8 +58,10 @@ final class Filters {
             {"easylist", "EasyList", "https://easylist.to/easylist/easylist.txt", "0"},
             {"easyprivacy", "EasyPrivacy (sledování)", "https://easylist.to/easylist/easyprivacy.txt", "0"},
             {"czsk", "EasyList Czech and Slovak", "https://raw.githubusercontent.com/tomasko126/easylistczechandslovak/master/filters.txt", "0"},
+            {"ubo-cookies", "uBlock – cookie lišty", UBO + "annoyances-cookies.txt", "1"},
+            {"easylist-cookies", "EasyList – cookie lišty", "https://ublockorigin.github.io/uAssets/thirdparties/easylist-cookies.txt", "0"},
     };
-    private static final int DEFAULTS_VERSION = 2;
+    private static final int DEFAULTS_VERSION = 3;
     private static final long UPDATE_EVERY = 4L * 24 * 60 * 60 * 1000;
 
     private static Filters instance;
@@ -301,6 +303,7 @@ final class Filters {
             for (Sub l : lists) if (l.enabled && l.url != null && now - l.updated > UPDATE_EVERY) old = true;
         }
         if (old) updateAll(false, null);
+        else downloadMissing();
     }
 
     void updateAll(boolean force, Runnable done) {
@@ -442,6 +445,21 @@ final class Filters {
             prefs.edit().putInt("defaults", DEFAULTS_VERSION).apply();
             save();
         }
+    }
+
+    /** Seznamy, které ještě nikdy nebyly stažené (třeba nově přidané výchozí) – stáhnout hned. */
+    void downloadMissing() {
+        boolean missing = false;
+        synchronized (this) {
+            for (Sub l : lists) if (l.enabled && l.url != null && l.updated == 0) missing = true;
+        }
+        if (!missing || !enabled) return;
+        worker.execute(() -> {
+            busy = true;
+            for (Sub l : lists()) if (l.enabled && l.url != null && l.updated == 0) download(l);
+            rebuild();
+            busy = false;
+        });
     }
 
     private void save() {

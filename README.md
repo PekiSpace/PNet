@@ -12,6 +12,14 @@ Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložení
 - vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování)
 - oblíbené se složkami (hvězdička v menu), úpravy, přesuny, pořadí; import a export HTML (Firefox, Waterfox, Chrome, Brave …)
 - úvodní stránka nového panelu: dlaždice ze složky Rychlý přístup (hvězdička v menu přidává sem) s ikonami webů (ukládají se při návštěvě)
+- anonymní panely: vlastní profil WebView (oddělené cookies, úložiště, mezipaměť), nic se neukládá, po zavření posledního se profil smaže
+- jen HTTPS: http adresy se otevřou přes https, když web neumí, zeptá se
+- cookie lišty: seznamy uBlock – Cookie Notices a EasyList – Cookie Notices
+- panely jako mřížka s náhledy, zvlášť normální a anonymní
+- obnovení stránky tažením dolů
+- mazání historie, cookies, mezipaměti a panelů při ukončení (⏻)
+- záloha a obnova (nastavení, oblíbené, filtry, rozšíření) do jednoho souboru JSON
+- velikost písma zapamatovaná pro jednotlivé weby
 - historie (hledání, mazání po jedné i celá), otevřené panely se pamatují a načítají se až při zobrazení
 - menu: vpřed, obnovit, nový panel, historie, najít na stránce, verze pro počítač, sdílet, otevřít v jiné aplikaci, zavřít panel
 - stahování přes systémového správce do složky Stažené, přehled stažených souborů; stahování videí z X/Twitteru (MP4 v nejvyšší kvalitě z dat timeline) i z prvků video na jiných webech
