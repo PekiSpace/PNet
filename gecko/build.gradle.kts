@@ -12,7 +12,10 @@ the<BasePluginExtension>().archivesName.set("PBrowserGecko-$appVersionName")
 
 android {
     namespace = "cz.peki.web.gecko"
-    compileSdk = 36
+    // GeckoView 161 vyžaduje API 37.2
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "cz.peki.web.gecko"
