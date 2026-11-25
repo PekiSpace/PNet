@@ -39,7 +39,7 @@ APK se sestaví po každém pushi do `main` a objeví se v Releases.
 
 ## Pokus: PBrowser Gecko
 
-Složka `gecko/` je samostatná aplikace (`cz.peki.web.gecko`, instaluje se vedle PBrowseru) nad GeckoView, tedy jádrem Firefoxu, s přibaleným uBlock Origin 1.77.0 (`gecko/ubo/*.xpi`, při sestavení se rozbalí do assets). Zatím jeden panel, adresní řádek a tlačítko uBO s jeho vyskakovacím oknem. Předvolby Gecka vypínají telemetrii, Remote Settings, Safe Browsing, detekci portálu, DoH a přednačítání (`Gecko.java`). Sestavuje se jen s `-Pgecko` (workflow `gecko.yml`, předběžné vydání `gecko-v…` v Releases), na hlavní aplikaci ani CoGo nemá vliv.
+Složka `gecko/` je samostatná aplikace (`cz.peki.web.gecko`, instaluje se vedle PBrowseru) nad GeckoView, tedy jádrem Firefoxu. Rozšíření se instalují jako ve Firefoxu z podepsaných .xpi (addons.mozilla.org): uBlock Origin 1.77.0 je přibalený (`gecko/src/main/assets/ublock_origin.xpi`) a nainstaluje se při prvním spuštění, další přes menu ⋮ → Načíst rozšíření ze souboru. Tlačítka rozšíření jsou vedle adresy (klepnutí = jejich okno, podržení = nastavení / vypnout / odebrat). Předvolby Gecka vypínají telemetrii, Remote Settings, Safe Browsing, detekci portálu, DoH, přednačítání a aktualizace rozšíření z AMO (`Gecko.java`). Sestavuje se jen s `-Pgecko` (workflow `gecko.yml`, předběžné vydání `gecko-v…` v Releases), na hlavní aplikaci ani CoGo nemá vliv.
 
 ## Licence
 

@@ -1,12 +1,10 @@
-import javax.inject.Inject
-
 plugins {
     id("com.android.application")
 }
 
 /** Pokusná verze PBrowseru nad GeckoView (jádro Firefoxu) s přibaleným uBlock Origin. */
-val appVersionCode = 1
-val appVersionName = "0.1"
+val appVersionCode = 2
+val appVersionName = "0.2"
 
 the<BasePluginExtension>().archivesName.set("PBrowserGecko-$appVersionName")
 
@@ -61,31 +59,4 @@ android {
 
 dependencies {
     implementation("org.mozilla.geckoview:geckoview:161.0.20261118180411")
-}
-
-/** Rozbalí podepsané .xpi uBlock Origin do assets/ubo, odkud ho GeckoView načte jako vestavěné rozšíření. */
-abstract class UnpackXpi : DefaultTask() {
-    @get:InputFile abstract val xpi: RegularFileProperty
-    @get:OutputDirectory abstract val outDir: DirectoryProperty
-    @get:Inject abstract val fs: FileSystemOperations
-    @get:Inject abstract val archives: ArchiveOperations
-
-    @TaskAction
-    fun run() {
-        val src = archives.zipTree(xpi)
-        fs.sync {
-            from(src) { exclude("META-INF/**") }
-            into(outDir.dir("ubo"))
-        }
-    }
-}
-
-val unpackUbo = tasks.register<UnpackXpi>("unpackUbo") {
-    xpi.set(file("ubo/ublock_origin-1.77.0.xpi"))
-}
-
-androidComponents {
-    onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(unpackUbo, UnpackXpi::outDir)
-    }
 }

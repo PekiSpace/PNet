@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -39,43 +40,70 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate.PromptResponse;
 import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.WebExtension;
+import org.mozilla.geckoview.WebExtensionController;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * Pokus: PBrowser nad GeckoView. Jeden viditelný panel (další se skládají na sebe – Zpět je zavírá),
- * adresní řádek dole a tlačítko uBlock Origin s počítadlem zablokovaných požadavků.
+ * adresní řádek dole, vedle něj tlačítka rozšíření a menu.
+ *
+ * Rozšíření se instalují jako v Firefoxu (podepsané .xpi): uBlock Origin z přibaleného souboru
+ * při prvním spuštění, další ze souboru přes menu. Gecko je drží ve svém profilu.
  */
 public class MainActivity extends Activity {
     private static final String UBO_ID = "uBlock0@raymondhill.net";
-    private static final String UBO_URI = "resource://android/assets/ubo/";
+    private static final String UBO_ASSET = "ublock_origin.xpi";
     private static final String SEARCH = "https://duckduckgo.com/?q=";
+    private static final int PICK_XPI = 1;
 
     private GeckoRuntime runtime;
+    private WebExtensionController extensions;
+    private SharedPreferences prefs;
     private GeckoView view;
     private EditText urlField;
     private ProgressBar progress;
     private View bar;
-    private ImageView uboIcon;
-    private TextView uboBadge;
+    private LinearLayout extBar;
 
     private final List<GeckoSession> stack = new ArrayList<>();
     private final Map<GeckoSession, Boolean> canBack = new HashMap<>();
     private final Map<GeckoSession, String> urls = new HashMap<>();
-    private final Map<GeckoSession, WebExtension.Action> actions = new HashMap<>();
     private GeckoSession fullScreen;
-
-    private WebExtension ubo;
-    private WebExtension.Action uboDefault;
     private Dialog popup;
+
+    /** Nainstalovaná rozšíření podle id. */
+    private final Map<String, WebExtension> installed = new LinkedHashMap<>();
+    /** Tlačítka rozšíření v liště (jen ta, která mají browser action). */
+    private final Map<String, ExtButton> buttons = new LinkedHashMap<>();
+    /** Výchozí stav tlačítka rozšíření a stav pro jednotlivé panely (počítadlo uBO je na panel). */
+    private final Map<String, WebExtension.Action> defaultActions = new HashMap<>();
+    private final Map<GeckoSession, Map<String, WebExtension.Action>> sessionActions = new HashMap<>();
+
+    /** Instalace přibaleného uBO se potvrzuje sama, rozšíření ze souboru se ptá. */
+    private boolean autoAllowInstall;
+
+    private static final class ExtButton {
+        FrameLayout root;
+        ImageView icon;
+        TextView badge;
+    }
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         runtime = Gecko.runtime(this);
+        extensions = runtime.getWebExtensionController();
+        prefs = getSharedPreferences("gecko", MODE_PRIVATE);
         buildUi();
 
         if (Build.VERSION.SDK_INT >= 33) {
@@ -83,8 +111,8 @@ public class MainActivity extends Activity {
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
 
-        loadUbo();
         show(newSession());
+        loadExtensions();
         if (!handleIntent(getIntent())) {
             urlField.requestFocus();
             urlField.postDelayed(this::showKeyboard, 300);
@@ -114,29 +142,128 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    // ---------------------------------------------------------------- uBlock Origin
+    // ---------------------------------------------------------------- rozšíření
 
-    private void loadUbo() {
-        runtime.getWebExtensionController().ensureBuiltIn(UBO_URI, UBO_ID).accept(ext -> {
-            ubo = ext;
-            ext.setActionDelegate(actionDelegate);
-            ext.setTabDelegate(tabDelegate);
-            for (GeckoSession s : stack) attachUbo(s);
-        }, e -> toast("uBlock Origin se nenačetl: " + e));
+    private void loadExtensions() {
+        extensions.setPromptDelegate(installPrompt);
+        extensions.list().accept(list -> {
+            boolean hasUbo = false;
+            if (list != null) {
+                for (WebExtension e : list) {
+                    if (e.isBuiltIn) continue;
+                    register(e);
+                    if (UBO_ID.equals(e.id)) hasUbo = true;
+                }
+            }
+            // přibalený uBO jen poprvé – když ho pak odebereš, nevrací se
+            if (!hasUbo && !prefs.getBoolean("ubo_offered", false)) installBundledUbo();
+        }, e -> toast("Seznam rozšíření se nenačetl: " + e.getMessage()));
     }
 
-    private void attachUbo(GeckoSession s) {
-        if (ubo == null) return;
-        s.getWebExtensionController().setActionDelegate(ubo, actionDelegate);
-        s.getWebExtensionController().setTabDelegate(ubo, sessionTabDelegate);
+    private void installBundledUbo() {
+        File f = new File(getCacheDir(), UBO_ASSET);
+        try (InputStream in = getAssets().open(UBO_ASSET)) {
+            copy(in, f);
+        } catch (IOException e) {
+            toast("Přibalený uBlock Origin chybí: " + e.getMessage());
+            return;
+        }
+        autoAllowInstall = true;
+        installFile(f, () -> prefs.edit().putBoolean("ubo_offered", true).apply());
+    }
+
+    private void installFile(File f, Runnable onSuccess) {
+        extensions.install(Uri.fromFile(f).toString()).accept(ext -> {
+            autoAllowInstall = false;
+            f.delete();
+            if (ext == null) return;
+            register(ext);
+            if (onSuccess != null) onSuccess.run();
+            toast("Nainstalováno: " + name(ext));
+        }, e -> {
+            autoAllowInstall = false;
+            f.delete();
+            toast("Rozšíření se nenainstalovalo: " + describe(e));
+        });
+    }
+
+    private static String describe(Throwable e) {
+        if (e instanceof WebExtension.InstallException) {
+            int code = ((WebExtension.InstallException) e).code;
+            switch (code) {
+                case WebExtension.InstallException.ErrorCodes.ERROR_SIGNEDSTATE_REQUIRED:
+                    return "není podepsané Mozillou (jde jen .xpi z addons.mozilla.org)";
+                case WebExtension.InstallException.ErrorCodes.ERROR_CORRUPT_FILE:
+                    return "soubor je poškozený nebo to není .xpi";
+                case WebExtension.InstallException.ErrorCodes.ERROR_USER_CANCELED:
+                    return "zrušeno";
+                case WebExtension.InstallException.ErrorCodes.ERROR_INCOMPATIBLE:
+                    return "nehodí se pro tuhle verzi Gecka";
+                default:
+                    return "chyba " + code;
+            }
+        }
+        return String.valueOf(e.getMessage());
+    }
+
+    /** Dotaz na oprávnění při instalaci. */
+    private final WebExtensionController.PromptDelegate installPrompt = new WebExtensionController.PromptDelegate() {
+        @Override
+        public GeckoResult<WebExtension.PermissionPromptResponse> onInstallPromptRequest(
+                WebExtension ext, String[] permissions, String[] origins, String[] dataCollection) {
+            if (autoAllowInstall) {
+                return GeckoResult.fromValue(new WebExtension.PermissionPromptResponse(true, false, false));
+            }
+            GeckoResult<WebExtension.PermissionPromptResponse> res = new GeckoResult<>();
+            StringBuilder msg = new StringBuilder();
+            if (ext.metaData.description != null) msg.append(ext.metaData.description).append("\n\n");
+            msg.append("Verze ").append(ext.metaData.version);
+            if (permissions.length > 0) msg.append("\n\nOprávnění: ").append(String.join(", ", permissions));
+            if (origins.length > 0) msg.append("\n\nWeby: ").append(String.join(", ", origins));
+            if (dataCollection.length > 0) msg.append("\n\nSběr dat: ").append(String.join(", ", dataCollection));
+            final boolean[] ok = {false};
+            new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("Nainstalovat " + name(ext) + "?")
+                    .setMessage(msg)
+                    .setPositiveButton("Instalovat", (d, w) -> ok[0] = true)
+                    .setNegativeButton("Zrušit", null)
+                    .setOnDismissListener(x -> res.complete(new WebExtension.PermissionPromptResponse(ok[0], false, false)))
+                    .show();
+            return res;
+        }
+    };
+
+    private void register(WebExtension ext) {
+        installed.put(ext.id, ext);
+        ext.setActionDelegate(actionDelegate);
+        ext.setTabDelegate(tabDelegate);
+        for (GeckoSession s : stack) attach(s, ext);
+    }
+
+    private void unregister(String id) {
+        installed.remove(id);
+        defaultActions.remove(id);
+        for (Map<String, WebExtension.Action> m : sessionActions.values()) m.remove(id);
+        ExtButton b = buttons.remove(id);
+        if (b != null) extBar.removeView(b.root);
+    }
+
+    private void attach(GeckoSession s, WebExtension ext) {
+        s.getWebExtensionController().setActionDelegate(ext, actionDelegate);
+        s.getWebExtensionController().setTabDelegate(ext, sessionTabDelegate);
     }
 
     private final WebExtension.ActionDelegate actionDelegate = new WebExtension.ActionDelegate() {
         @Override
         public void onBrowserAction(WebExtension ext, GeckoSession session, WebExtension.Action action) {
-            if (session == null) uboDefault = action;
-            else actions.put(session, action);
-            updateUboButton();
+            if (session == null) {
+                defaultActions.put(ext.id, action);
+            } else {
+                Map<String, WebExtension.Action> m = sessionActions.get(session);
+                if (m == null) sessionActions.put(session, m = new HashMap<>());
+                m.put(ext.id, action);
+            }
+            if (session == null || session == current()) updateButton(ext.id);
         }
 
         @Override
@@ -180,37 +307,79 @@ public class MainActivity extends Activity {
         }
     };
 
-    private WebExtension.Action currentAction() {
-        WebExtension.Action a = actions.get(current());
-        if (a == null) return uboDefault;
-        return uboDefault != null ? a.withDefault(uboDefault) : a;
+    private WebExtension.Action actionFor(String id) {
+        Map<String, WebExtension.Action> m = sessionActions.get(current());
+        WebExtension.Action a = m != null ? m.get(id) : null;
+        WebExtension.Action d = defaultActions.get(id);
+        if (a == null) return d;
+        return d != null ? a.withDefault(d) : a;
     }
 
-    private void updateUboButton() {
-        WebExtension.Action a = currentAction();
-        if (a == null) return;
+    private void updateAllButtons() {
+        for (String id : new ArrayList<>(buttons.keySet())) updateButton(id);
+        for (String id : defaultActions.keySet()) if (!buttons.containsKey(id)) updateButton(id);
+    }
+
+    private void updateButton(String id) {
+        WebExtension.Action a = actionFor(id);
+        if (a == null || !installed.containsKey(id)) return;
+        ExtButton b = buttons.get(id);
+        if (b == null) {
+            b = makeButton(id);
+            buttons.put(id, b);
+            extBar.addView(b.root, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        }
         String badge = a.badgeText;
-        uboBadge.setText(badge == null ? "" : badge);
-        uboBadge.setVisibility(badge == null || badge.isEmpty() ? View.GONE : View.VISIBLE);
+        b.badge.setText(badge == null ? "" : badge);
+        b.badge.setVisibility(badge == null || badge.isEmpty() ? View.GONE : View.VISIBLE);
+        b.root.setAlpha(Boolean.FALSE.equals(a.enabled) ? 0.4f : 1f);
         if (a.icon != null) {
+            final ExtButton bb = b;
             a.icon.getBitmap(dp(48)).accept(bmp -> {
-                if (bmp != null) uboIcon.setImageBitmap(bmp);
+                if (bmp != null) bb.icon.setImageBitmap(bmp);
             }, e -> { });
         }
     }
 
-    private void clickUbo() {
-        WebExtension.Action a = actions.get(current());
-        if (a == null) a = uboDefault;
-        if (a == null) {
-            toast("uBlock Origin se ještě načítá");
-            return;
-        }
+    private ExtButton makeButton(String id) {
+        ExtButton b = new ExtButton();
+        b.root = new FrameLayout(this);
+        b.root.setPadding(dp(6), dp(6), dp(6), dp(6));
+        b.icon = new ImageView(this);
+        b.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.root.addView(b.icon, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        b.badge = new TextView(this);
+        b.badge.setTextColor(Color.WHITE);
+        b.badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        b.badge.setPadding(dp(4), 0, dp(4), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF666666);
+        bg.setCornerRadius(dp(8));
+        b.badge.setBackground(bg);
+        b.badge.setVisibility(View.GONE);
+        b.root.addView(b.badge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END));
+        WebExtension ext = installed.get(id);
+        b.root.setContentDescription(ext != null ? name(ext) : id);
+        b.root.setOnClickListener(v -> clickExtension(id));
+        b.root.setOnLongClickListener(v -> {
+            WebExtension e = installed.get(id);
+            if (e != null) manageExtension(e);
+            return true;
+        });
+        return b;
+    }
+
+    private void clickExtension(String id) {
+        Map<String, WebExtension.Action> m = sessionActions.get(current());
+        WebExtension.Action a = m != null ? m.get(id) : null;
+        if (a == null) a = defaultActions.get(id);
+        if (a == null) return;
         hideKeyboard();
         a.click();
     }
 
-    /** Vyskakovací okno uBO jako panel zdola. */
+    /** Vyskakovací okno rozšíření jako panel zdola. */
     private GeckoResult<GeckoSession> openPopup() {
         GeckoSession s = new GeckoSession();
         s.setContentDelegate(new GeckoSession.ContentDelegate() {
@@ -248,6 +417,111 @@ public class MainActivity extends Activity {
         return GeckoResult.fromValue(s);
     }
 
+    // ---------------------------------------------------------------- menu a správa rozšíření
+
+    private void showMenu() {
+        hideKeyboard();
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        labels.add("Načíst rozšíření ze souboru…");
+        actions.add(this::pickXpi);
+        for (WebExtension e : installed.values()) {
+            boolean on = e.metaData.enabled;
+            labels.add(name(e) + " " + e.metaData.version + (on ? "" : " (vypnuto)"));
+            actions.add(() -> manageExtension(e));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Rozšíření")
+                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .show();
+    }
+
+    private void manageExtension(WebExtension ext) {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        String options = ext.metaData.optionsPageUrl;
+        if (options != null && ext.metaData.enabled) {
+            labels.add("Nastavení");
+            actions.add(() -> {
+                GeckoSession s = newSession();
+                show(s);
+                s.loadUri(options);
+            });
+        }
+        if (ext.metaData.enabled) {
+            labels.add("Vypnout");
+            actions.add(() -> extensions.disable(ext, WebExtensionController.EnableSource.USER)
+                    .accept(this::replaced, e -> toast(describe(e))));
+        } else {
+            labels.add("Zapnout");
+            actions.add(() -> extensions.enable(ext, WebExtensionController.EnableSource.USER)
+                    .accept(this::replaced, e -> toast(describe(e))));
+        }
+        labels.add("Odebrat");
+        actions.add(() -> new AlertDialog.Builder(this)
+                .setMessage("Odebrat " + name(ext) + " i s jeho nastavením?")
+                .setPositiveButton("Odebrat", (d, w) -> extensions.uninstall(ext)
+                        .accept(v -> unregister(ext.id), e -> toast(describe(e))))
+                .setNegativeButton("Zrušit", null)
+                .show());
+        new AlertDialog.Builder(this)
+                .setTitle(name(ext) + " " + ext.metaData.version)
+                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .show();
+    }
+
+    /** Po zapnutí/vypnutí vrací Gecko nový objekt rozšíření. */
+    private void replaced(WebExtension ext) {
+        if (ext == null) return;
+        if (ext.metaData.enabled) {
+            register(ext);
+        } else {
+            unregister(ext.id);
+            installed.put(ext.id, ext);     // zůstane v menu, jen bez tlačítka
+        }
+    }
+
+    private void pickXpi() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/x-xpinstall", "application/zip", "application/octet-stream"});
+        try {
+            startActivityForResult(i, PICK_XPI);
+        } catch (Exception e) {
+            toast("Není čím vybrat soubor");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_XPI || result != RESULT_OK || data == null || data.getData() == null) return;
+        File f = new File(getCacheDir(), "import-" + System.currentTimeMillis() + ".xpi");
+        try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+            if (in == null) throw new IOException("soubor nejde otevřít");
+            copy(in, f);
+        } catch (IOException e) {
+            toast("Soubor se nenačetl: " + e.getMessage());
+            return;
+        }
+        autoAllowInstall = false;
+        installFile(f, null);
+    }
+
+    private static void copy(InputStream in, File to) throws IOException {
+        try (OutputStream out = new FileOutputStream(to)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+    }
+
+    private static String name(WebExtension e) {
+        return e.metaData.name != null ? e.metaData.name : e.id;
+    }
+
     // ---------------------------------------------------------------- panely
 
     private GeckoSession current() {
@@ -263,7 +537,7 @@ public class MainActivity extends Activity {
         s.setContentDelegate(contentDelegate);
         s.setPromptDelegate(promptDelegate);
         s.open(runtime);
-        attachUbo(s);
+        for (WebExtension e : installed.values()) if (e.metaData.enabled) attach(s, e);
         return s;
     }
 
@@ -272,18 +546,18 @@ public class MainActivity extends Activity {
         GeckoSession prev = current();
         if (prev != null && prev != s) {
             prev.setActive(false);
-            runtime.getWebExtensionController().setTabActive(prev, false);
+            extensions.setTabActive(prev, false);
         }
         stack.remove(s);
         stack.add(s);
         view.releaseSession();
         view.setSession(s);
         s.setActive(true);
-        runtime.getWebExtensionController().setTabActive(s, true);
+        extensions.setTabActive(s, true);
         String u = urls.get(s);
         if (!urlField.hasFocus()) urlField.setText(u == null || "about:blank".equals(u) ? "" : u);
         progress.setVisibility(View.GONE);
-        updateUboButton();
+        updateAllButtons();
     }
 
     private void closeSession(GeckoSession s) {
@@ -291,7 +565,7 @@ public class MainActivity extends Activity {
         stack.remove(s);
         canBack.remove(s);
         urls.remove(s);
-        actions.remove(s);
+        sessionActions.remove(s);
         if (wasCurrent) view.releaseSession();
         s.close();
         if (stack.isEmpty()) {
@@ -485,7 +759,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(6), dp(6), dp(6));
+        row.setPadding(dp(10), dp(6), dp(4), dp(6));
         bar = row;
 
         urlField = new EditText(this);
@@ -518,26 +792,20 @@ public class MainActivity extends Activity {
         });
         row.addView(urlField, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // tlačítko uBO: ikona a počet zablokovaných na stránce
-        FrameLayout ub = new FrameLayout(this);
-        ub.setPadding(dp(8), dp(4), dp(8), dp(4));
-        uboIcon = new ImageView(this);
-        uboIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        ub.addView(uboIcon, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER));
-        uboBadge = new TextView(this);
-        uboBadge.setTextColor(Color.WHITE);
-        uboBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
-        uboBadge.setPadding(dp(4), 0, dp(4), 0);
-        GradientDrawable bb = new GradientDrawable();
-        bb.setColor(0xFF666666);
-        bb.setCornerRadius(dp(8));
-        uboBadge.setBackground(bb);
-        uboBadge.setVisibility(View.GONE);
-        ub.addView(uboBadge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END));
-        ub.setOnClickListener(v -> clickUbo());
-        ub.setContentDescription("uBlock Origin");
-        row.addView(ub, new LinearLayout.LayoutParams(dp(52), dp(44)));
+        // tlačítka rozšíření (klepnutí = jejich okno, podržení = správa)
+        extBar = new LinearLayout(this);
+        extBar.setOrientation(LinearLayout.HORIZONTAL);
+        extBar.setPadding(dp(4), 0, 0, 0);
+        row.addView(extBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView menu = new TextView(this);
+        menu.setText("⋮");
+        menu.setTextColor(Color.WHITE);
+        menu.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        menu.setGravity(Gravity.CENTER);
+        menu.setContentDescription("Menu");
+        menu.setOnClickListener(v -> showMenu());
+        row.addView(menu, new LinearLayout.LayoutParams(dp(40), dp(44)));
 
         root.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
