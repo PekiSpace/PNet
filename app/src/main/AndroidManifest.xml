@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Jediné oprávnění: stránky, které otevřeš, a stahování seznamů filtrů. -->
+    <!-- Jediné oprávnění: stránky, které otevřeš, a stahování seznamů filtrů a rozšíření. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -41,6 +41,10 @@
 
         <activity
             android:name=".FiltersActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ExtensionsActivity"
             android:exported="false" />
 
         <activity

@@ -88,6 +88,7 @@ public class BrowserActivity extends Activity {
     private SharedPreferences prefs;
     private HistoryDb history;
     private Filters filters;
+    private Extensions extensions;
     private String mobileUa;
     private String desktopUa;
 
@@ -122,6 +123,8 @@ public class BrowserActivity extends Activity {
         history = HistoryDb.get(this);
         filters = Filters.get(this);
         filters.updateIfOld();
+        extensions = Extensions.get(this);
+        extensions.updateIfOld();
         initUserAgents();
         buildUi();
 
@@ -449,8 +452,30 @@ public class BrowserActivity extends Activity {
         if (url == null) return;
         hideKeyboard();
         urlField.clearFocus();
+        if (offerInstall(url)) return;
         current.web.loadUrl(url);
         current.web.requestFocus();
+    }
+
+    /** Odkaz na .user.js / .user.css → nabídne instalaci místo otevření. */
+    private boolean offerInstall(String url) {
+        String type = UserExt.installType(url);
+        if (type == null) return false;
+        Toast.makeText(this, "Načítám " + (UserExt.CSS.equals(type) ? "styl" : "skript") + "…", Toast.LENGTH_SHORT).show();
+        extensions.fetch(url, type, (p, err) -> {
+            if (isFinishing()) return;
+            if (p == null) Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+            else ExtensionsActivity.confirmInstall(this, p, () -> {
+                if (!isHome(current)) current.web.reload();
+            });
+        });
+        return true;
+    }
+
+    /** Vloží do stránky skripty a styly, které na ni patří. */
+    private void inject(WebView view, String url, boolean early) {
+        String js = extensions.scriptsFor(url, early);
+        if (js != null) view.evaluateJavascript(js, null);
     }
 
     /** Text z adresního řádku → adresa, nebo vyhledávání. */
@@ -645,6 +670,7 @@ public class BrowserActivity extends Activity {
                     .setCheckable(true).setChecked(!filters.isSiteOff(host));
         }
         m.add(0, 11, 0, "Blokování reklam…");
+        m.add(0, 12, 0, "Rozšíření…");
         pm.setOnMenuItemClickListener(this::onMenu);
         pm.show();
     }
@@ -695,6 +721,9 @@ public class BrowserActivity extends Activity {
                 return true;
             case 11:
                 startActivity(new Intent(this, FiltersActivity.class));
+                return true;
+            case 12:
+                startActivity(new Intent(this, ExtensionsActivity.class));
                 return true;
         }
         return false;
@@ -765,6 +794,8 @@ public class BrowserActivity extends Activity {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null) return false;
         String scheme = intent.getData().getScheme();
         if (!"http".equals(scheme) && !"https".equals(scheme)) return false;
+        setIntent(new Intent());
+        if (offerInstall(intent.getDataString())) return !tabs.isEmpty();
         Tab t = newTab(intent.getDataString());
         t.external = true;
         switchTo(t);
@@ -789,6 +820,7 @@ public class BrowserActivity extends Activity {
             switch (scheme) {
                 case "http":
                 case "https":
+                    return req.isForMainFrame() && offerInstall(uri.toString());
                 case "about":
                 case "data":
                 case "blob":
@@ -828,7 +860,14 @@ public class BrowserActivity extends Activity {
         }
 
         @Override
+        public void onPageCommitVisible(WebView view, String url) {
+            inject(view, url, true);
+        }
+
+        @Override
         public void onPageFinished(WebView view, String url) {
+            inject(view, url, true);    // kdyby commit nepřišel; skripty se dvakrát nespustí
+            inject(view, url, false);
             history.setTitle(url, view.getTitle());
             if (tab == current) {
                 progress.setVisibility(View.GONE);
