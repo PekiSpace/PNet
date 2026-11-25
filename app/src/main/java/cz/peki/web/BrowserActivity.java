@@ -370,6 +370,10 @@ public class BrowserActivity extends Activity {
             WebViewCompat.setProfile(w, PRIVATE_PROFILE);
         }
         w.setOnTouchListener(this::onWebTouch);
+        w.setOnLongClickListener(v -> {
+            videoMenu(t, touchX, touchY);
+            return false;     // výběr textu apod. funguje dál
+        });
         w.addOnLayoutChangeListener((v, l, t2, r, b, ol, ot, or, ob) -> edgeExclusion(v));
         WebSettings s = w.getSettings();
         s.setDomStorageEnabled(true);
@@ -988,7 +992,10 @@ public class BrowserActivity extends Activity {
         return iv;
     }
 
-    /** Menu jako panel vysunutý zdola: dlaždice, řádky a karta aktuální stránky. */
+    /**
+     * Menu jako panel zdola, uspořádané pro palec pravé ruky: nahoře rolovací seznam funkcí
+     * (zarovnaný doprava, vidět první tři), pod ním řádek webu, dlaždice a dole řada ikon.
+     */
     private void showMenu() {
         hideKeyboard();
         android.app.Dialog sheet = new android.app.Dialog(this);
@@ -998,7 +1005,7 @@ public class BrowserActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(8), dp(14), dp(14));
+        root.setPadding(dp(14), dp(8), dp(14), dp(10));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xFF0B0C0F);
         bg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
@@ -1010,30 +1017,39 @@ public class BrowserActivity extends Activity {
         hlp.bottomMargin = dp(12);
         root.addView(handle, hlp);
 
-        // --- karta 1: dlaždice a obecné položky
-        LinearLayout c1 = sheetCard(root);
-        LinearLayout tiles = new LinearLayout(this);
-        tiles.setPadding(dp(10), dp(10), dp(10), dp(10));
-        sheetTile(tiles, R.drawable.ic_star, "Oblíbené", sheet, 20);
-        sheetTile(tiles, R.drawable.ic_history, "Historie", sheet, 4);
-        sheetTile(tiles, R.drawable.ic_download, "Stahování", sheet, 15);
-        sheetTile(tiles, R.drawable.ic_extension, "Rozšíření", sheet, 16);
-        c1.addView(tiles);
-        sheetDivider(c1);
-        if (MULTI_PROFILE) sheetRow(c1, R.drawable.ic_visibility_off, "Nový anonymní panel", sheet, 22);
-        sheetRow(c1, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
-        if (page && Prefs.autofill(this)) sheetRow(c1, R.drawable.ic_key, "Vyplnit přihlášení", sheet, 14);
-        sheetRow(c1, R.drawable.ic_settings, "Nastavení", sheet, 11);
-
-        // --- karta 2: aktuální stránka
+        // --- karta: rolovací seznam funkcí + řádek webu
+        LinearLayout card = sheetCard(root);
+        LinearLayout items = new LinearLayout(this);
+        items.setOrientation(LinearLayout.VERTICAL);
         if (page) {
-            LinearLayout c2 = sheetCard(root);
+            sheetRow(items, R.drawable.ic_format_size, "Velikost písma", sheet, 23);
+            sheetRow(items, R.drawable.ic_article, "Čtečka", sheet, 24);
+            sheetRow(items, R.drawable.ic_search, "Najít na stránce", sheet, 5);
+        }
+        sheetRow(items, R.drawable.ic_history, "Historie", sheet, 4);
+        if (MULTI_PROFILE) sheetRow(items, R.drawable.ic_visibility_off, "Nový anonymní panel", sheet, 22);
+        if (page && Prefs.autofill(this)) sheetRow(items, R.drawable.ic_key, "Vyplnit přihlášení", sheet, 14);
+        sheetRow(items, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
+        if (page && filters.isEnabled() && host != null) sheetRow(items, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
+        if (page) {
+            sheetRow(items, R.drawable.ic_add_to_home_screen, "Přidat na plochu", sheet, 26);
+            sheetRow(items, R.drawable.ic_print, "Tisk / uložit jako PDF", sheet, 28);
+            sheetRow(items, R.drawable.ic_open_in_new, "Otevřít v jiné aplikaci", sheet, 8);
+        }
+        ScrollView list = new ScrollView(this);
+        list.setVerticalFadingEdgeEnabled(true);
+        list.setFadingEdgeLength(dp(24));
+        list.addView(items);
+        int rows = Math.min(3, items.getChildCount());
+        card.addView(list, new LinearLayout.LayoutParams(-1, rows * dp(54) + (items.getChildCount() > 3 ? dp(22) : 0)));
+
+        if (page) {
+            sheetDivider(card);
             LinearLayout head = new LinearLayout(this);
             head.setGravity(Gravity.CENTER_VERTICAL);
-            head.setPadding(dp(20), dp(8), dp(8), dp(8));
-            head.setBackgroundColor(0xFF1A1C21);
+            head.setPadding(dp(20), dp(6), dp(8), dp(6));
             String title = current.web.getTitle();
-            TextView name = Ui.line(this, host != null ? displayUrl(host) : (title == null ? "" : title), 18, Ui.TEXT);
+            TextView name = Ui.line(this, host != null ? displayUrl(host) : (title == null ? "" : title), 17, Ui.TEXT_DIM);
             head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
             if (filters.isEnabled() && host != null) {
                 boolean on = !filters.isSiteOff(host);
@@ -1070,31 +1086,27 @@ public class BrowserActivity extends Activity {
                 onMenu(7);
             });
             head.addView(share, new LinearLayout.LayoutParams(dp(48), dp(44)));
-            c2.addView(head);
-
-            sheetRow(c2, R.drawable.ic_search, "Najít na stránce", sheet, 5);
-            sheetRow(c2, R.drawable.ic_format_size, "Velikost písma", sheet, 23);
-            sheetRow(c2, R.drawable.ic_article, "Čtečka", sheet, 24);
-            sheetRow(c2, R.drawable.ic_movie, "Stáhnout video", sheet, 18);
-            sheetRow(c2, R.drawable.ic_picture_in_picture_alt, "Obraz v obraze", sheet, 25);
-            sheetRow(c2, R.drawable.ic_add_to_home_screen, "Přidat na plochu", sheet, 26);
-            sheetRow(c2, R.drawable.ic_save, "Uložit pro čtení offline", sheet, 27);
-            sheetRow(c2, R.drawable.ic_print, "Tisk / uložit jako PDF", sheet, 28);
-            TextView desk = sheetRow(c2, R.drawable.ic_desktop_windows, "Verze pro počítač", sheet, 6);
-            if (current.desktop) desk.setTextColor(Ui.ACCENT_LIGHT);
-            if (filters.isEnabled() && host != null) sheetRow(c2, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
-            sheetRow(c2, R.drawable.ic_open_in_new, "Otevřít v jiné aplikaci", sheet, 8);
-
-            // spodní řada ikon
-            sheetDivider(c2);
-            LinearLayout bar = new LinearLayout(this);
-            bar.setPadding(dp(8), dp(4), dp(8), dp(8));
-            sheetIcon(bar, R.drawable.ic_arrow_forward, sheet, 1, current.web.canGoForward());
-            sheetIcon(bar, R.drawable.ic_refresh, sheet, 2, true);
-            sheetIcon(bar, R.drawable.ic_close, sheet, 9, true);
-            sheetIcon(bar, R.drawable.ic_power_settings_new, sheet, 19, true);
-            c2.addView(bar);
+            card.addView(head);
         }
+
+        // --- dlaždice (blízko palce)
+        LinearLayout c1 = sheetCard(root);
+        LinearLayout tiles = new LinearLayout(this);
+        tiles.setPadding(dp(10), dp(10), dp(10), dp(10));
+        sheetTile(tiles, R.drawable.ic_star, "Oblíbené", sheet, 20);
+        sheetTile(tiles, R.drawable.ic_download, "Stahování", sheet, 15);
+        sheetTile(tiles, R.drawable.ic_extension, "Rozšíření", sheet, 16);
+        sheetTile(tiles, R.drawable.ic_settings, "Nastavení", sheet, 11);
+        c1.addView(tiles);
+
+        // --- úplně dole řada ikon
+        LinearLayout bar = new LinearLayout(this);
+        bar.setPadding(dp(8), 0, dp(8), 0);
+        sheetIcon(bar, R.drawable.ic_arrow_forward, sheet, 1, page && current.web.canGoForward());
+        sheetIcon(bar, R.drawable.ic_refresh, sheet, 2, page);
+        sheetIcon(bar, R.drawable.ic_close, sheet, 9, true);
+        sheetIcon(bar, R.drawable.ic_power_settings_new, sheet, 19, true);
+        root.addView(bar);
 
         sheet.setContentView(root);
         android.view.Window w = sheet.getWindow();
@@ -1155,21 +1167,22 @@ public class BrowserActivity extends Activity {
 
     private TextView sheetRow(LinearLayout parent, int icon, String label, android.app.Dialog sheet, int action) {
         LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(dp(20), dp(14), dp(20), dp(14));
+        r.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        r.setPadding(dp(20), 0, dp(20), 0);
         r.setClickable(true);
+        TextView tv = Ui.line(this, label, 17, Ui.TEXT);
+        tv.setGravity(Gravity.END);
+        tv.setPadding(0, 0, dp(18), 0);
+        r.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView iv = new ImageView(this);
         iv.setImageResource(icon);
         iv.setColorFilter(Ui.TEXT);
         r.addView(iv, new LinearLayout.LayoutParams(dp(26), dp(26)));
-        TextView tv = Ui.line(this, label, 17, Ui.TEXT);
-        tv.setPadding(dp(20), 0, 0, 0);
-        r.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
         r.setOnClickListener(v -> {
             sheet.dismiss();
             onMenu(action);
         });
-        parent.addView(r);
+        parent.addView(r, new LinearLayout.LayoutParams(-1, dp(54)));
         return tv;
     }
 
@@ -1520,6 +1533,62 @@ public class BrowserActivity extends Activity {
             + "l.forEach(function(u){if(u&&/^https?:/.test(u)&&!seen[u]){seen[u]=1;out.push({url:u,text:document.title.slice(0,90),w:v.videoWidth,h:v.videoHeight,dur:Math.round((v.duration||0)*1000)});}});});"
             + "return JSON.stringify(out);})()";
 
+    /** Video pod prstem (i když je překryté ovládáním přehrávače); na X i s ID příspěvku a MP4 z timeline. */
+    private static final String VIDEO_AT = "(function(x,y){var r=window.devicePixelRatio||1;x/=r;y/=r;"
+            + "var els=document.elementsFromPoint(x,y),v=null;"
+            + "for(var i=0;i<els.length&&!v;i++)if(els[i].tagName==='VIDEO')v=els[i];"
+            + "for(var i=0;i<els.length&&!v;i++){var q=els[i].querySelectorAll?els[i].querySelectorAll('video'):[];"
+            + "for(var k=0;k<q.length;k++){var b=q[k].getBoundingClientRect();if(x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom){v=q[k];break;}}}"
+            + "if(!v)return '';window.pipVid=v;var tw='',art=v.closest('article');"
+            + "if(art){var a=art.querySelectorAll('a[href*=\"/status/\"]');for(var k=0;k<a.length;k++){var m=/\\/status\\/(\\d+)/.exec(a[k].getAttribute('href'));if(m){tw=m[1];break;}}}"
+            + "var src=v.currentSrc||v.src||'',res=[],X=window.__pekiX;"
+            + "if(X&&tw)for(var key in X.store){var e=X.store[key];if(e.tweet===tw)res.push(e);}"
+            + "return JSON.stringify({src:/^https?:/.test(src)?src:'',tweet:tw,x:res,hasX:!!X});})";
+
+    /** Kontextová nabídka při podržení videa: Stáhnout video, Obraz v obraze. */
+    private void videoMenu(Tab t, float x, float y) {
+        t.web.evaluateJavascript(VIDEO_AT + "(" + (int) x + "," + (int) y + ")", r -> {
+            JSONObject o;
+            try {
+                Object v = new org.json.JSONTokener(r).nextValue();
+                if (!(v instanceof String) || ((String) v).isEmpty()) return;
+                o = new JSONObject((String) v);
+            } catch (Exception e) {
+                return;
+            }
+            org.json.JSONArray xs = o.optJSONArray("x");
+            String src = o.optString("src");
+            boolean canDownload = !src.isEmpty() || (xs != null && xs.length() > 0) || o.optBoolean("hasX");
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            if (canDownload) {
+                labels.add("Stáhnout video");
+                acts.add(() -> {
+                    if (xs != null && xs.length() == 1) {
+                        downloadXVideo(t, xs.optJSONObject(0));
+                    } else if (xs != null && xs.length() > 1 || src.isEmpty()) {
+                        findVideos();
+                    } else {
+                        download(src, t.web.getSettings().getUserAgentString(), null, "video/mp4", null);
+                    }
+                });
+            }
+            labels.add("Obraz v obraze");
+            acts.add(() -> startPip(true));
+            new android.app.AlertDialog.Builder(this)
+                    .setItems(labels.toArray(new String[0]), (d, w) -> acts.get(w).run())
+                    .show();
+        });
+    }
+
+    private void downloadXVideo(Tab t, JSONObject o) {
+        String name = null;
+        if (!o.optString("tweet").isEmpty()) {
+            name = "x_" + o.optString("user").replaceAll("[^A-Za-z0-9_]", "") + "_" + o.optString("tweet") + ".mp4";
+        }
+        download(o.optString("url"), t.web.getSettings().getUserAgentString(), null, "video/mp4", name);
+    }
+
     /** Najde videa na stránce (na X z dat timeline, jinde z prvků video) a nabídne stažení. */
     private void findVideos() {
         Tab t = current;
@@ -1554,13 +1623,7 @@ public class BrowserActivity extends Activity {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("Stáhnout video")
                     .setItems(labels, (d, w) -> {
-                        JSONObject o = videos.get(w);
-                        String url = o.optString("url");
-                        String name = null;
-                        if (!o.optString("tweet").isEmpty()) {
-                            name = "x_" + o.optString("user").replaceAll("[^A-Za-z0-9_]", "") + "_" + o.optString("tweet") + ".mp4";
-                        }
-                        download(url, t.web.getSettings().getUserAgentString(), null, "video/mp4", name);
+                        downloadXVideo(t, videos.get(w));
                     })
                     .setNegativeButton("Zavřít", null)
                     .show();
@@ -1909,8 +1972,14 @@ public class BrowserActivity extends Activity {
         w.setSystemGestureExclusionRects(r);
     }
 
+    private float touchX, touchY;
+
     private boolean onWebTouch(View v, MotionEvent ev) {
         if (!(v instanceof PWebView)) return false;
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            touchX = ev.getX();
+            touchY = ev.getY();
+        }
         onEdgeTouch((PWebView) v, ev);
         if (!Prefs.pullRefresh(this)) return false;
         PWebView w = (PWebView) v;
@@ -2423,12 +2492,17 @@ public class BrowserActivity extends Activity {
 
     /** Obraz v obraze ručně (z menu): video na stránce na celou obrazovku a do okénka. */
     private void startPip() {
+        startPip(false);
+    }
+
+    /** {@code marked} = video už vybrané podržením (window.pipVid). */
+    private void startPip(boolean marked) {
         if (Build.VERSION.SDK_INT < 26 || !getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             Toast.makeText(this, "Telefon obraz v obraze neumí", Toast.LENGTH_SHORT).show();
             return;
         }
-        current.web.evaluateJavascript("(function(){var vs=document.querySelectorAll('video'),best=null;"
-                + "for(var i=0;i<vs.length;i++){var v=vs[i];if(!best||(!v.paused&&best.paused)||v.clientWidth*v.clientHeight>best.clientWidth*best.clientHeight)best=v;}"
+        current.web.evaluateJavascript("(function(){var vs=document.querySelectorAll('video'),best=" + (marked ? "window.pipVid||null" : "null") + ";"
+                + "if(!best)for(var i=0;i<vs.length;i++){var v=vs[i];if(!best||(!v.paused&&best.paused)||v.clientWidth*v.clientHeight>best.clientWidth*best.clientHeight)best=v;}"
                 + "if(!best)return '';pipVid=best;return best.videoWidth+'x'+best.videoHeight;})()", r -> {
             String[] wh = r.replace("\"", "").split("x");
             if (wh.length != 2) {

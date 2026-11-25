@@ -3,8 +3,8 @@ plugins {
 }
 
 /** Verze aplikace: číslo sestavení a název, který se objeví i v názvu APK. */
-val appVersionCode = 18
-val appVersionName = "0.14"
+val appVersionCode = 19
+val appVersionName = "0.15"
 
 // APK vznikne jako PBrowser-<verze>-<typ>.apk
 the<BasePluginExtension>().archivesName.set("PBrowser-$appVersionName")
