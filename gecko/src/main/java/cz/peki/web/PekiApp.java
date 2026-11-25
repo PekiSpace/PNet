@@ -1,0 +1,42 @@
+package cz.peki.web;
+
+import android.app.Application;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Zachytí pád aplikace a uloží výpis do soukromé složky (files/crash.txt) – nikam se neposílá.
+ * Při dalším spuštění ho prohlížeč ukáže, ať jde zkopírovat.
+ */
+public class PekiApp extends Application {
+    static final String CRASH_FILE = "crash.txt";
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, e) -> {
+            try {
+                StringWriter sw = new StringWriter();
+                e.printStackTrace(new PrintWriter(sw));
+                String trace = sw.toString();
+                String version = "";
+                try {
+                    version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                } catch (Exception ignored) {
+                }
+                String text = "PBrowser " + version + " · Android " + android.os.Build.VERSION.RELEASE
+                        + " · " + android.os.Build.MODEL + "\nvlákno: " + thread.getName() + "\n\n" + trace;
+                try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), CRASH_FILE))) {
+                    out.write(text.getBytes(StandardCharsets.UTF_8));
+                }
+            } catch (Throwable ignored) {
+            }
+            if (prev != null) prev.uncaughtException(thread, e);
+        });
+    }
+}

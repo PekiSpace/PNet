@@ -1,0 +1,30 @@
+{
+  "manifest_version": 2,
+  "name": "PBrowser",
+  "version": "1.0",
+  "description": "Vestavěný pomocník PBrowseru: čtečka, videa, ikony webů, opravy pro X.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "pbrowser@peki.cz"
+    }
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["Readability.js", "content.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "permissions": [
+    "nativeMessaging",
+    "geckoViewAddons",
+    "tabs",
+    "webRequest",
+    "webRequestBlocking",
+    "<all_urls>"
+  ]
+}

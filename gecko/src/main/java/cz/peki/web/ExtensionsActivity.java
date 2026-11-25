@@ -1,0 +1,180 @@
+package cz.peki.web;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.mozilla.geckoview.WebExtension;
+import org.mozilla.geckoview.WebExtensionController;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Rozšíření (.xpi jako ve Firefoxu): seznam, nastavení, zapnutí/vypnutí, odebrání, načtení ze souboru. */
+public class ExtensionsActivity extends Activity {
+    private static final int REQ_XPI = 1;
+
+    private LinearLayout list;
+    private WebExtensionController controller;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        controller = Gecko.runtime(this).getWebExtensionController();
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.BG);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(16), dp(8), dp(4), dp(8));
+        TextView title = Ui.text(this, "Rozšíření", 26, Ui.TEXT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(Ui.iconButton(this, "✕", v -> finish()));
+        root.addView(head);
+
+        ScrollView scroll = new ScrollView(this);
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(12), 0, dp(12), dp(24));
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        setContentView(root);
+        Ui.edgeToEdge(this, root);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Addons.setTop(this);
+        render();
+    }
+
+    private void render() {
+        controller.list().accept(exts -> {
+            if (isFinishing()) return;
+            list.removeAllViews();
+            TextView add = Ui.text(this, "+  Načíst rozšíření ze souboru (.xpi)", 15, Ui.TEXT);
+            add.setGravity(Gravity.CENTER);
+            add.setPadding(dp(16), dp(14), dp(16), dp(14));
+            add.setBackground(Ui.round(Ui.ACCENT, dp(22)));
+            add.setOnClickListener(v -> pick());
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+            alp.topMargin = dp(8);
+            list.addView(add, alp);
+
+            TextView note = Ui.text(this, "Jen soubory podepsané Mozillou (stažené z addons.mozilla.org). Rozšíření se samy neaktualizují – novější verzi načteš stejně ze souboru.", 13, Ui.TEXT_DIM);
+            note.setPadding(dp(6), dp(10), dp(6), dp(4));
+            list.addView(note);
+
+            List<WebExtension> user = new ArrayList<>();
+            if (exts != null) for (WebExtension e : exts) if (!e.isBuiltIn) user.add(e);
+            if (user.isEmpty()) {
+                TextView empty = Ui.text(this, "Žádná rozšíření.", 14, Ui.TEXT_DIM);
+                empty.setPadding(dp(8), dp(16), 0, 0);
+                list.addView(empty);
+            }
+            for (WebExtension e : user) list.addView(row(e), rowParams());
+        }, e -> Toast.makeText(this, Addons.describe(e), Toast.LENGTH_LONG).show());
+    }
+
+    private LinearLayout.LayoutParams rowParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(8);
+        return lp;
+    }
+
+    private LinearLayout row(WebExtension e) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(12), dp(8), dp(12));
+        row.setBackground(Ui.round(Ui.CARD, dp(16)));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_extension);
+        icon.setColorFilter(Ui.ACCENT_LIGHT);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        if (e.metaData.icon != null) {
+            e.metaData.icon.getBitmap(dp(56)).accept(b -> {
+                if (b != null) {
+                    icon.clearColorFilter();
+                    icon.setImageBitmap(b);
+                }
+            }, x -> { });
+        }
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(14), 0, dp(4), 0);
+        texts.addView(Ui.line(this, Addons.name(e), 16, e.metaData.enabled ? Ui.TEXT : Ui.TEXT_DIM));
+        String sub = e.metaData.version + (e.metaData.enabled ? "" : " · vypnuto")
+                + (e.metaData.allowedInPrivateBrowsing ? " · i v anonymních" : "");
+        texts.addView(Ui.line(this, sub, 12, Ui.TEXT_DIM));
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setOnClickListener(v -> manage(e));
+        return row;
+    }
+
+    private void manage(WebExtension e) {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        if (e.metaData.optionsPageUrl != null && e.metaData.enabled) {
+            labels.add("Nastavení");
+            acts.add(() -> {
+                startActivity(new Intent(this, BrowserActivity.class)
+                        .setAction(BrowserActivity.ACTION_OPEN).putExtra(BrowserActivity.EXTRA_URL, e.metaData.optionsPageUrl));
+                finish();
+            });
+        }
+        labels.add(e.metaData.enabled ? "Vypnout" : "Zapnout");
+        acts.add(() -> (e.metaData.enabled
+                ? controller.disable(e, WebExtensionController.EnableSource.USER)
+                : controller.enable(e, WebExtensionController.EnableSource.USER))
+                .accept(x -> render(), x -> Toast.makeText(this, Addons.describe(x), Toast.LENGTH_LONG).show()));
+        labels.add(e.metaData.allowedInPrivateBrowsing ? "Zakázat v anonymních panelech" : "Povolit v anonymních panelech");
+        acts.add(() -> controller.setAllowedInPrivateBrowsing(e, !e.metaData.allowedInPrivateBrowsing)
+                .accept(x -> render(), x -> Toast.makeText(this, Addons.describe(x), Toast.LENGTH_LONG).show()));
+        labels.add("Odebrat");
+        acts.add(() -> new AlertDialog.Builder(this)
+                .setMessage("Odebrat " + Addons.name(e) + " i s jeho nastavením?")
+                .setPositiveButton("Odebrat", (d, w) -> controller.uninstall(e)
+                        .accept(x -> render(), x -> Toast.makeText(this, Addons.describe(x), Toast.LENGTH_LONG).show()))
+                .setNegativeButton("Zrušit", null)
+                .show());
+        new AlertDialog.Builder(this)
+                .setTitle(Addons.name(e) + " " + e.metaData.version)
+                .setItems(labels.toArray(new String[0]), (d, w) -> acts.get(w).run())
+                .show();
+    }
+
+    private void pick() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/x-xpinstall", "application/zip", "application/octet-stream"});
+        try {
+            startActivityForResult(i, REQ_XPI);
+        } catch (Exception e) {
+            Toast.makeText(this, "Není čím vybrat soubor", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_XPI || res != RESULT_OK || data == null || data.getData() == null) return;
+        Addons.setTop(this);
+        Addons.installUri(this, data.getData(), ext -> render());
+    }
+
+    private int dp(float v) {
+        return Ui.dp(this, v);
+    }
+}

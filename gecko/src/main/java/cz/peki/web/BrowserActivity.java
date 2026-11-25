@@ -1,0 +1,3151 @@
+package cz.peki.web;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.mozilla.geckoview.AllowOrDeny;
+import org.mozilla.geckoview.BasicSelectionActionDelegate;
+import org.mozilla.geckoview.GeckoResult;
+import org.mozilla.geckoview.GeckoRuntime;
+import org.mozilla.geckoview.GeckoSession;
+import org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission;
+import org.mozilla.geckoview.GeckoSessionSettings;
+import org.mozilla.geckoview.GeckoViewPrintDocumentAdapter;
+import org.mozilla.geckoview.MediaSession;
+import org.mozilla.geckoview.StorageController;
+import org.mozilla.geckoview.WebExtension;
+import org.mozilla.geckoview.WebExtensionController;
+import org.mozilla.geckoview.WebRequestError;
+import org.mozilla.geckoview.WebResponse;
+
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Hlavní okno prohlížeče. Jádro je GeckoView (Firefox). Rozložení podle Waterfoxu pro Android:
+ * adresní řádek dole, vedle počítadlo panelů a menu.
+ */
+public class BrowserActivity extends Activity {
+    static final String ACTION_OPEN = "cz.peki.web.OPEN";
+    static final String EXTRA_URL = "url";
+
+    private static final String HOME = "about:blank";
+    private static final int REQ_FILE = 1;
+    private static final int REQ_HISTORY = 2;
+    private static final int REQ_BOOKMARKS = 3;
+    private static final int REQ_READER = 4;
+    private static final int REQ_DOWNLOADS = 5;
+
+    /** Jeden panel = jedna GeckoSession (vytvoří se až při prvním zobrazení). */
+    private static final class Tab {
+        GeckoSession session;
+        String url;                 // aktuální (nebo čekající) adresa
+        String title;
+        boolean desktop;
+        boolean external;           // otevřený jinou aplikací – Zpět na začátku ho zavře a vrátí se tam
+        Tab parent;                 // panel, ze kterého vznikl (target=_blank)
+        boolean priv;               // anonymní panel (nic se neukládá)
+        boolean canBack, canForward;
+        int progress = 100;
+        String pageHost;
+        String upgradedHost;        // host, u kterého jsme přešli z http na https (kvůli případné chybě)
+        Bitmap thumb;               // náhled pro mřížku panelů
+        int scrollY;
+        MediaSession media;
+        boolean playing;
+        String mediaTitle;
+        final Map<String, WebExtension.Action> actions = new HashMap<>();
+
+        String url() {
+            return url;
+        }
+    }
+
+    private final List<Tab> tabs = new ArrayList<>();
+    private Tab current;
+
+    private GeckoRuntime runtime;
+    private WebExtensionController controller;
+    private Helper helper;
+    private SharedPreferences prefs;
+    private HistoryDb history;
+
+    private FrameLayout frame;
+    private FrameLayout webHolder;
+    private PGeckoView view;
+    private ProgressBar progress;
+    private LinearLayout suggestBox;
+    private LinearLayout toolbar;
+    private EditText urlField;
+    private TextView tabsButton;
+    private LinearLayout findBar;
+    private EditText findField;
+    private TextView findCount;
+    private FrameLayout tabsOverlay;
+    private android.app.Dialog popup;
+
+    // skrývání lišty při rolování
+    private boolean barHidden;
+    private int scrollAcc;
+
+    // tah po adresním řádku = přepnutí panelu
+    private float swipeDownX, swipeDownY;
+    private boolean swiping;
+
+    // video na celou obrazovku
+    private boolean fullScreen;
+    private boolean pipPending;
+
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = getSharedPreferences("browser", MODE_PRIVATE);
+        history = HistoryDb.get(this);
+        runtime = Gecko.runtime(this);
+        controller = runtime.getWebExtensionController();
+        helper = Helper.get(this);
+        helper.start(runtime);
+        buildUi();
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+
+        Addons.setTop(this);
+        refreshExtensions();
+        Addons.installBundledUbo(this, this::refreshExtensions);
+
+        loadPrefs();
+        if (Prefs.restoreTabs(this)) restoreSession();
+        if (!handleIntent(getIntent()) && tabs.isEmpty()) {
+            switchTo(newTab(HOME));
+        }
+        if (isHome(current)) focusUrl();
+        showLastCrash();
+    }
+
+    /** Když aplikace minule spadla, ukáže uložený výpis (jde zkopírovat a poslat). */
+    private void showLastCrash() {
+        java.io.File f = new java.io.File(getFilesDir(), PekiApp.CRASH_FILE);
+        if (!f.exists()) return;
+        String text;
+        try {
+            text = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            text = String.valueOf(e);
+        }
+        f.delete();
+        String report = text;
+        TextView tv = Ui.text(this, report, 11, Ui.TEXT);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(20), dp(8), dp(20), dp(8));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("PBrowser minule spadl")
+                .setView(sv)
+                .setPositiveButton("Kopírovat", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("PBrowser pád", report));
+                    Toast.makeText(this, "Zkopírováno", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Zavřít", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------ UI
+
+    private void buildUi() {
+        frame = new FrameLayout(this);
+        frame.setBackgroundColor(Ui.BG);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
+
+        webHolder = new FrameLayout(this);
+        webHolder.setBackgroundColor(0xFFFFFFFF);
+        root.addView(webHolder, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        view = new PGeckoView(this);
+        view.setTouchHook(new PGeckoView.TouchHook() {
+            @Override
+            public void onTouch(MotionEvent ev) {
+                onWebTouch(ev);
+            }
+
+            @Override
+            public void onPullAllowed(boolean allowed) {
+                if (pullAllowed == 0) pullAllowed = allowed ? 1 : -1;
+            }
+        });
+        view.addOnLayoutChangeListener((v, l, t2, r, b, ol, ot, or, ob) -> edgeExclusion(v));
+        webHolder.addView(view, new FrameLayout.LayoutParams(-1, -1));
+
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(0x00000000));
+        progress.setVisibility(View.GONE);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM);
+        webHolder.addView(progress, plp);
+        homeView = new ScrollView(this);
+        homeView.setBackgroundColor(Ui.BG);
+        homeView.setFillViewport(true);
+        homeView.setVisibility(View.GONE);
+        webHolder.addView(homeView, webHolder.indexOfChild(progress), new FrameLayout.LayoutParams(-1, -1));
+
+        // návrhy z historie při psaní adresy
+        suggestBox = new LinearLayout(this);
+        suggestBox.setOrientation(LinearLayout.VERTICAL);
+        suggestBox.setBackgroundColor(Ui.CARD);
+        suggestBox.setVisibility(View.GONE);
+        root.addView(suggestBox, new LinearLayout.LayoutParams(-1, -2));
+
+        // --- spodní lišta
+        toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setBackgroundColor(Ui.BG);
+        toolbar.setPadding(dp(8), dp(6), dp(4), dp(6));
+        root.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
+
+        urlField = new EditText(this);
+        urlField.setSingleLine(true);
+        urlField.setTextSize(15);
+        urlField.setTextColor(Ui.TEXT);
+        urlField.setHintTextColor(Ui.TEXT_DIM);
+        urlField.setHint("Hledat nebo zadat adresu");
+        urlField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        urlField.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        urlField.setSelectAllOnFocus(true);
+        urlField.setBackground(Ui.round(Ui.CARD, dp(20)));
+        urlField.setPadding(dp(16), dp(10), dp(16), dp(10));
+        urlField.setOnEditorActionListener((v, id, ev) -> {
+            boolean enter = ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN;
+            if (id == EditorInfo.IME_ACTION_GO || enter) {
+                go(urlField.getText().toString());
+                return true;
+            }
+            return false;
+        });
+        urlField.setOnFocusChangeListener((v, has) -> {
+            if (has) {
+                urlField.setText(isHome(current) ? "" : current.url());
+                urlField.selectAll();
+            } else {
+                hideSuggestions();
+                showUrl();
+            }
+        });
+        urlField.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                if (urlField.hasFocus()) showSuggestions(s.toString().trim());
+            }
+        });
+        urlField.setOnTouchListener(this::onUrlTouch);
+        toolbar.addView(urlField, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        ImageView plus = icon(R.drawable.ic_add, Ui.TEXT);
+        plus.setOnClickListener(v -> {
+            switchTo(newTab(HOME));
+            focusUrl();
+        });
+        LinearLayout.LayoutParams plp2 = new LinearLayout.LayoutParams(dp(40), dp(40));
+        plp2.leftMargin = dp(6);
+        toolbar.addView(plus, plp2);
+
+        tabsButton = Ui.text(this, "1", 13, Ui.TEXT);
+        tabsButton.setGravity(Gravity.CENTER);
+        GradientDrawable box = new GradientDrawable();
+        box.setCornerRadius(dp(5));
+        box.setStroke(dp(2), Ui.TEXT);
+        tabsButton.setBackground(box);
+        tabsButton.setOnClickListener(v -> showTabs());
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        tlp.leftMargin = dp(6);
+        tlp.rightMargin = dp(4);
+        toolbar.addView(tabsButton, tlp);
+
+        ImageView menu = icon(R.drawable.ic_more_vert, Ui.TEXT);
+        menu.setOnClickListener(v -> showMenu());
+        toolbar.addView(menu, new LinearLayout.LayoutParams(dp(44), dp(40)));
+
+        // --- hledání na stránce (místo spodní lišty)
+        findBar = new LinearLayout(this);
+        findBar.setOrientation(LinearLayout.HORIZONTAL);
+        findBar.setGravity(Gravity.CENTER_VERTICAL);
+        findBar.setBackgroundColor(Ui.BG);
+        findBar.setPadding(dp(8), dp(6), dp(4), dp(6));
+        findBar.setVisibility(View.GONE);
+        findField = new EditText(this);
+        findField.setSingleLine(true);
+        findField.setTextSize(15);
+        findField.setTextColor(Ui.TEXT);
+        findField.setHintTextColor(Ui.TEXT_DIM);
+        findField.setHint("Najít na stránce");
+        findField.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        findField.setBackground(Ui.round(Ui.CARD, dp(20)));
+        findField.setPadding(dp(16), dp(10), dp(16), dp(10));
+        findField.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                find(s.toString(), 0);
+            }
+        });
+        findField.setOnEditorActionListener((v, id, ev) -> {
+            find(null, 0);
+            return true;
+        });
+        findBar.addView(findField, new LinearLayout.LayoutParams(0, -2, 1f));
+        findCount = Ui.text(this, "", 13, Ui.TEXT_DIM);
+        findCount.setPadding(dp(10), 0, dp(4), 0);
+        findBar.addView(findCount);
+        findBar.addView(Ui.iconButton(this, "▲", v -> find(null, GeckoSession.FINDER_FIND_BACKWARDS)));
+        findBar.addView(Ui.iconButton(this, "▼", v -> find(null, 0)));
+        findBar.addView(Ui.iconButton(this, "✕", v -> closeFind()));
+        root.addView(findBar, new LinearLayout.LayoutParams(-1, -2));
+
+        // --- přehled panelů
+        tabsOverlay = new FrameLayout(this);
+        tabsOverlay.setBackgroundColor(Ui.BG);
+        tabsOverlay.setVisibility(View.GONE);
+        tabsOverlay.setClickable(true);
+        frame.addView(tabsOverlay, new FrameLayout.LayoutParams(-1, -1));
+
+        setContentView(frame);
+        Ui.edgeToEdge(this, frame);
+    }
+
+    // ------------------------------------------------------------------ panely
+
+    private Tab newTab(String url) {
+        return newTab(url, false);
+    }
+
+    private Tab newTab(String url, boolean priv) {
+        Tab t = new Tab();
+        t.priv = priv;
+        t.desktop = Prefs.desktop(this);
+        t.url = url == null ? HOME : url;
+        tabs.add(t);
+        updateTabCount();
+        return t;
+    }
+
+    /** Nová (neotevřená) session s delegáty panelu. */
+    private GeckoSession makeSession(Tab t) {
+        GeckoSession s = new GeckoSession(new GeckoSessionSettings.Builder()
+                .usePrivateMode(t.priv)
+                .userAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+                .viewportMode(t.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
+                .build());
+        s.setNavigationDelegate(new Nav(t));
+        s.setProgressDelegate(new Progress(t));
+        s.setContentDelegate(new Content(t));
+        s.setPromptDelegate(new Prompts(t));
+        s.setPermissionDelegate(new Perms(t));
+        s.setHistoryDelegate(new Hist(t));
+        s.setScrollDelegate(new GeckoSession.ScrollDelegate() {
+            @Override
+            public void onScrollChanged(GeckoSession session, int x, int y) {
+                int dy = y - t.scrollY;
+                t.scrollY = y;
+                if (t == current) onPageScroll(y, dy);
+            }
+        });
+        s.setMediaSessionDelegate(new Media(t));
+        s.setSelectionActionDelegate(new BasicSelectionActionDelegate(this));
+        t.session = s;
+        return s;
+    }
+
+    /** Panel bez session (obnovený) dostane session a začne načítat. */
+    private void ensure(Tab t) {
+        if (t.session != null) return;
+        GeckoSession s = makeSession(t);
+        s.open(runtime);
+        attachExtensions(s);
+        if (!isHome(t)) s.loadUri(t.url);
+    }
+
+    /** Session otevírá Gecko samo (nové okno, panel z rozšíření) – počkat na otevření. */
+    private void whenOpen(GeckoSession s, Runnable r) {
+        whenOpen(s, r, 0);
+    }
+
+    private void whenOpen(GeckoSession s, Runnable r, int tries) {
+        if (s.isOpen()) {
+            r.run();
+        } else if (tries < 200) {
+            main.postDelayed(() -> whenOpen(s, r, tries + 1), 25);
+        }
+    }
+
+    private Tab tabOf(GeckoSession s) {
+        for (Tab t : tabs) if (t.session == s) return t;
+        return null;
+    }
+
+    private void switchTo(Tab t) {
+        if (t == current) return;
+        if (current != null && current.session != null && current.session.isOpen()) {
+            captureThumb(current);
+            current.session.setActive(false);
+            controller.setTabActive(current.session, false);
+        }
+        current = t;
+        ensure(t);
+        attachView(t);
+        progress.setVisibility(t.progress < 100 && !isHome(t) ? View.VISIBLE : View.GONE);
+        progress.setProgress(t.progress);
+        closeFind();
+        showBar();
+        showUrl();
+        updateHome();
+        applyZoom(t);
+        urlField.setBackground(Ui.round(t.priv ? 0xFF2A1F45 : Ui.CARD, dp(20)));
+        urlField.setHint(t.priv ? "Anonymní panel – hledat nebo zadat adresu" : "Hledat nebo zadat adresu");
+    }
+
+    private void attachView(Tab t) {
+        GeckoSession s = t.session;
+        if (!s.isOpen()) {
+            whenOpen(s, () -> {
+                if (current == t && t.session == s) attachView(t);
+            });
+            return;
+        }
+        if (view.getSession() != s) {
+            view.releaseSession();
+            view.setSession(s);
+        }
+        s.setActive(true);
+        controller.setTabActive(s, true);
+    }
+
+    private void closeTab(Tab t) {
+        int i = tabs.indexOf(t);
+        if (i < 0) return;
+        tabs.remove(i);
+        for (Tab o : tabs) if (o.parent == t) o.parent = null;
+        if (t == current) {
+            if (view.getSession() == t.session) view.releaseSession();
+            current = null;
+            if (tabs.isEmpty()) {
+                switchTo(newTab(HOME));
+            } else {
+                Tab next = t.parent != null && tabs.contains(t.parent) ? t.parent : tabs.get(Math.max(0, i - 1));
+                switchTo(next);
+            }
+        }
+        if (t.session != null) {
+            t.session.stop();
+            t.session.close();
+        }
+        updateTabCount();
+    }
+
+    private void updateTabCount() {
+        int n = tabs.size();
+        tabsButton.setText(n > 99 ? ":D" : String.valueOf(n));
+    }
+
+    /** Náhled aktuálního panelu (zmenšený snímek stránky). */
+    private void captureThumb(Tab t) {
+        if (t == null || t != current || isHome(t) || view.getSession() != t.session || view.getWidth() == 0) return;
+        try {
+            view.capturePixels().accept(b -> {
+                if (b == null) return;
+                int w = Math.max(1, b.getWidth() / 3);
+                int h = Math.max(1, Math.min(b.getHeight(), b.getWidth() * 4 / 3) / 3);
+                try {
+                    Bitmap crop = Bitmap.createBitmap(b, 0, 0, b.getWidth(), Math.min(b.getHeight(), b.getWidth() * 4 / 3));
+                    t.thumb = Bitmap.createScaledBitmap(crop, w, h, true);
+                } catch (Throwable ignored) {
+                }
+            }, e -> { });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Přehled panelů jako mřížka s náhledy (jako ve Waterfoxu); anonymní panely zvlášť. */
+    private void showTabs() {
+        hideKeyboard();
+        captureThumb(current);
+        tabsOverlay.removeAllViews();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        tabsOverlay.addView(col, new FrameLayout.LayoutParams(-1, -1));
+
+        int normal = 0, anon = 0;
+        for (Tab t : tabs) if (t.priv) anon++; else normal++;
+        boolean showPriv = current != null && current.priv;
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(12), dp(8), dp(4), dp(8));
+        TextView tabN = Ui.text(this, "Panely " + normal, 15, Ui.TEXT);
+        TextView tabA = Ui.text(this, "Anonymní " + anon, 15, Ui.TEXT);
+        for (TextView seg : new TextView[]{tabN, tabA}) {
+            seg.setPadding(dp(14), dp(8), dp(14), dp(8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(6);
+            head.addView(seg, lp);
+        }
+        head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView closeAll = Ui.text(this, "Zavřít vše", 14, Ui.WARN);
+        closeAll.setPadding(dp(10), dp(10), dp(10), dp(10));
+        head.addView(closeAll);
+        head.addView(Ui.iconButton(this, "✕", v -> tabsOverlay.setVisibility(View.GONE)));
+        col.addView(head);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(10), 0, dp(10), dp(12));
+        scroll.addView(grid);
+        col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        Runnable[] fill = new Runnable[1];
+        boolean[] priv = {showPriv};
+        fill[0] = () -> {
+            grid.removeAllViews();
+            tabN.setBackground(Ui.round(priv[0] ? Ui.CARD_HI : Ui.ACCENT, dp(18)));
+            tabA.setBackground(Ui.round(priv[0] ? PRIV : Ui.CARD_HI, dp(18)));
+            LinearLayout row = null;
+            int shown = 0;
+            for (Tab t : tabs) {
+                if (t.priv != priv[0]) continue;
+                if (row == null || row.getChildCount() == 2) {
+                    row = new LinearLayout(this);
+                    grid.addView(row, new LinearLayout.LayoutParams(-1, -2));
+                }
+                row.addView(tabCard(t, fill[0]), cardParams());
+                shown++;
+            }
+            if (row != null && row.getChildCount() == 1) row.addView(new View(this), cardParams());
+            if (shown == 0) {
+                TextView empty = Ui.text(this, priv[0]
+                        ? "Žádné anonymní panely. Nic z nich se neukládá – historie, cookies ani data webů; po zavření posledního se všechno smaže."
+                        : "Žádné panely.", 14, Ui.TEXT_DIM);
+                empty.setPadding(dp(8), dp(16), dp(8), dp(16));
+                grid.addView(empty);
+            }
+        };
+        tabN.setOnClickListener(v -> {
+            priv[0] = false;
+            fill[0].run();
+        });
+        tabA.setOnClickListener(v -> {
+            priv[0] = true;
+            fill[0].run();
+        });
+        closeAll.setOnClickListener(v -> {
+            for (Tab t : new ArrayList<>(tabs)) if (t.priv == priv[0]) closeTab(t);
+            tabsOverlay.setVisibility(View.GONE);
+            if (isHome(current)) focusUrl();
+        });
+        fill[0].run();
+        // náhled aktuálního panelu dorazí za chvíli
+        main.postDelayed(() -> {
+            if (tabsOverlay.getVisibility() == View.VISIBLE) fill[0].run();
+        }, 350);
+
+        TextView add = Ui.text(this, "+  Nový panel", 16, Ui.TEXT);
+        add.setGravity(Gravity.CENTER);
+        add.setPadding(0, dp(14), 0, dp(14));
+        add.setBackground(Ui.round(Ui.ACCENT, dp(24)));
+        add.setOnClickListener(v -> {
+            switchTo(newTab(HOME, priv[0]));
+            tabsOverlay.setVisibility(View.GONE);
+            focusUrl();
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+        alp.setMargins(dp(16), dp(8), dp(16), dp(16));
+        col.addView(add, alp);
+
+        tabsOverlay.setVisibility(View.VISIBLE);
+    }
+
+    static final int PRIV = 0xFF6B3FD1;   // barva anonymních panelů
+
+    private LinearLayout.LayoutParams cardParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+        return lp;
+    }
+
+    private View tabCard(Tab t, Runnable refresh) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = Ui.round(Ui.CARD, dp(16));
+        if (t == current) bg.setStroke(dp(2), t.priv ? PRIV : Ui.ACCENT);
+        card.setBackground(bg);
+        card.setClipToOutline(true);
+        card.setPadding(dp(2), dp(2), dp(2), dp(2));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(10), dp(2), 0, 0);
+        Bitmap ic = isHome(t) ? null : Bookmarks.get(this).icon(t.pageHost != null ? t.pageHost : Uri.parse(String.valueOf(t.url())).getHost());
+        if (ic != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(ic);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(16), dp(16));
+            ilp.rightMargin = dp(6);
+            top.addView(iv, ilp);
+        }
+        top.addView(Ui.line(this, tabTitle(t), 13, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView x = Ui.iconButton(this, "✕", v -> {
+            closeTab(t);
+            if (tabsOverlay.getVisibility() == View.VISIBLE) refresh.run();
+        });
+        x.setTextSize(15);
+        x.setMinWidth(dp(36));
+        x.setMinHeight(dp(36));
+        top.addView(x);
+        card.addView(top);
+
+        FrameLayout shot = new FrameLayout(this);
+        shot.setBackground(Ui.round(t.priv ? 0xFF1C1530 : 0xFF1A1C21, dp(12)));
+        shot.setClipToOutline(true);
+        if (t.thumb != null && !isHome(t)) {
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(t.thumb);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            shot.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        } else {
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(isHome(t) ? R.drawable.ic_add : R.drawable.ic_public);
+            iv.setColorFilter(t.priv ? 0xFFB79CFF : Ui.ACCENT_LIGHT);
+            shot.addView(iv, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        }
+        card.addView(shot, new LinearLayout.LayoutParams(-1, dp(190)));
+        card.setOnClickListener(v -> {
+            switchTo(t);
+            tabsOverlay.setVisibility(View.GONE);
+        });
+        return card;
+    }
+
+    private String tabTitle(Tab t) {
+        if (isHome(t)) return "Nový panel";
+        return t.title == null || t.title.isEmpty() ? displayUrl(t.url()) : t.title;
+    }
+
+    // ------------------------------------------------------------------ adresa a navigace
+
+    private void go(String input) {
+        String url = toUrl(input, Prefs.searchUrl(this));
+        if (url == null) return;
+        hideKeyboard();
+        urlField.clearFocus();
+        load(current, url);
+        view.requestFocus();
+    }
+
+    private void load(Tab t, String url) {
+        t.url = url;
+        if (t.session == null) {
+            ensure(t);
+        } else {
+            t.session.loadUri(url);
+        }
+        if (t == current) {
+            updateHome();
+            showUrl();
+        }
+    }
+
+    /** Text z adresního řádku → adresa, nebo vyhledávání. */
+    static String toUrl(String s, String search) {
+        s = s.trim();
+        if (s.isEmpty()) return null;
+        String lower = s.toLowerCase();
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("about:")
+                || lower.startsWith("moz-extension://")) return s;
+        if (!s.contains(" ") && (s.contains(".") || lower.startsWith("localhost")) && !s.endsWith(".")) {
+            return "https://" + s;
+        }
+        try {
+            return search + URLEncoder.encode(s, "UTF-8");
+        } catch (UnsupportedEncodingException e) {
+            return search + s;
+        }
+    }
+
+    /** Zkrácená adresa pro zobrazení v liště: bez https:// a www. */
+    static String displayUrl(String url) {
+        if (url == null) return "";
+        String u = url;
+        if (u.startsWith("https://")) u = u.substring(8);
+        if (u.startsWith("www.")) u = u.substring(4);
+        if (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        return u;
+    }
+
+    private void showUrl() {
+        if (current == null || urlField.hasFocus()) return;
+        urlField.setText(isHome(current) ? "" : displayUrl(current.url()));
+    }
+
+    private static boolean isHome(Tab t) {
+        if (t == null) return true;
+        String u = t.url();
+        return u == null || u.isEmpty() || HOME.equals(u);
+    }
+
+    private void focusUrl() {
+        urlField.requestFocus();
+        urlField.post(() -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            imm.showSoftInput(urlField, InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        imm.hideSoftInputFromWindow(frame.getWindowToken(), 0);
+    }
+
+    private void showSuggestions(String q) {
+        suggestBox.removeAllViews();
+        if (q.isEmpty() || !prefSuggest) {
+            suggestBox.setVisibility(View.GONE);
+            return;
+        }
+        List<HistoryDb.Entry> list = history.suggest(q, 6);
+        if (list.isEmpty()) {
+            suggestBox.setVisibility(View.GONE);
+            return;
+        }
+        // nejlepší shoda nejblíž liště (dole)
+        for (int i = list.size() - 1; i >= 0; i--) {
+            HistoryDb.Entry e = list.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(20), dp(8), dp(20), dp(8));
+            row.addView(Ui.line(this, e.title == null || e.title.isEmpty() ? displayUrl(e.url) : e.title, 15, Ui.TEXT));
+            row.addView(Ui.line(this, displayUrl(e.url), 12, Ui.ACCENT_LIGHT));
+            row.setOnClickListener(v -> go(e.url));
+            suggestBox.addView(row);
+        }
+        suggestBox.setVisibility(View.VISIBLE);
+    }
+
+    private void hideSuggestions() {
+        suggestBox.removeAllViews();
+        suggestBox.setVisibility(View.GONE);
+    }
+
+    // ------------------------------------------------------------------ nastavení
+
+    private boolean prefHideBar = true, prefSwipe = true, prefSuggest = true, prefHistory = true;
+
+    private void loadPrefs() {
+        prefHideBar = Prefs.hideBar(this);
+        prefSwipe = Prefs.swipeTabs(this);
+        prefSuggest = Prefs.suggest(this);
+        prefHistory = Prefs.history(this);
+        if (!prefHideBar) showBar();
+        Gecko.apply(this);
+        // vyplňování ze správce hesel (systémová služba automatického vyplňování)
+        view.setAutofillEnabled(Prefs.autofill(this));
+        if (current != null) applyZoom(current);
+    }
+
+    /** Velikost písma podle webu v aktuálním panelu. */
+    private void applyZoom(Tab t) {
+        if (t != current) return;
+        Gecko.zoom(Prefs.zoomFor(this, t.pageHost));
+    }
+
+    /** Ručně vyvolá nabídku správce hesel pro pole, ve kterém je kurzor. */
+    private void requestAutofill() {
+        android.view.autofill.AutofillManager am = getSystemService(android.view.autofill.AutofillManager.class);
+        if (am == null || !am.isEnabled()) {
+            Toast.makeText(this, "Není nastavená služba automatického vyplňování (Nastavení → Soukromí)", Toast.LENGTH_LONG).show();
+            return;
+        }
+        view.requestFocus();
+        am.requestAutofill(view);
+    }
+
+    // ------------------------------------------------------------------ lišta: skrývání a přepínání panelů
+
+    /** Rolování dolů lištu schová, nahoru (nebo návrat na začátek stránky) ji vrátí. */
+    private void onPageScroll(int y, int dy) {
+        if (!prefHideBar) return;
+        if (urlField.hasFocus() || findBar.getVisibility() == View.VISIBLE || swiping || fullScreen) return;
+        if (y <= 0) {
+            scrollAcc = 0;
+            showBar();
+            return;
+        }
+        if (dy == 0) return;
+        if ((dy > 0) != (scrollAcc > 0)) scrollAcc = 0;
+        scrollAcc += dy;
+        if (scrollAcc > dp(24)) hideBar();
+        else if (scrollAcc < -dp(24)) showBar();
+    }
+
+    private void hideBar() {
+        if (barHidden) return;
+        barHidden = true;
+        toolbar.animate().cancel();
+        toolbar.animate().translationY(toolbar.getHeight()).setDuration(160).withEndAction(() -> {
+            // až po animaci, ať se stránka nepřeskládává při každém pixelu
+            if (barHidden) toolbar.setVisibility(View.GONE);
+        });
+    }
+
+    private void showBar() {
+        if (!barHidden) return;
+        barHidden = false;
+        toolbar.animate().cancel();
+        if (findBar.getVisibility() == View.VISIBLE || fullScreen) return;
+        toolbar.setVisibility(View.VISIBLE);
+        toolbar.setTranslationY(toolbar.getHeight() > 0 ? toolbar.getHeight() : dp(56));
+        toolbar.animate().translationY(0).setDuration(160).withEndAction(null);
+    }
+
+    /**
+     * Vodorovný tah po adresním řádku přepne panel (doleva = další, doprava = předchozí), jako ve Waterfoxu.
+     * Klepnutí funguje dál normálně – do pole se jen píše.
+     */
+    private boolean onUrlTouch(View v, MotionEvent ev) {
+        if (!prefSwipe && !swiping) return false;
+        if (urlField.hasFocus()) return false;
+        float x = ev.getRawX();
+        float y = ev.getRawY();
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                swipeDownX = x;
+                swipeDownY = y;
+                swiping = false;
+                return false;
+            case MotionEvent.ACTION_MOVE: {
+                float dx = x - swipeDownX;
+                if (!swiping) {
+                    if (tabs.size() < 2 || Math.abs(dx) < dp(16) || Math.abs(dx) < 2 * Math.abs(y - swipeDownY)) return false;
+                    swiping = true;
+                    urlField.cancelLongPress();
+                    MotionEvent cancel = MotionEvent.obtain(ev);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    urlField.onTouchEvent(cancel);
+                    cancel.recycle();
+                }
+                int i = tabs.indexOf(current);
+                boolean edge = (dx < 0 && i >= tabs.size() - 1) || (dx > 0 && i <= 0);
+                urlField.setTranslationX(edge ? dx / 4 : dx);   // na kraji seznamu jen „pruží“
+                urlField.setAlpha(1f - Math.min(0.6f, Math.abs(dx) / urlField.getWidth()));
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                if (!swiping) return false;
+                swiping = false;
+                float dx = x - swipeDownX;
+                int i = tabs.indexOf(current) + (dx < 0 ? 1 : -1);
+                int w = urlField.getWidth();
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(dx) > w / 4f && i >= 0 && i < tabs.size()) {
+                    Tab target = tabs.get(i);
+                    float out = dx < 0 ? -w : w;
+                    urlField.animate().translationX(out).alpha(0f).setDuration(120).withEndAction(() -> {
+                        switchTo(target);
+                        urlField.setTranslationX(-out);
+                        urlField.animate().translationX(0).alpha(1f).setDuration(160).withEndAction(null);
+                    });
+                } else {
+                    urlField.animate().translationX(0).alpha(1f).setDuration(160).withEndAction(null);
+                }
+                return true;
+            }
+        }
+        return swiping;
+    }
+
+    // ------------------------------------------------------------------ menu
+
+    private ImageView icon(int res, int color) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(res);
+        iv.setColorFilter(color);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        iv.setBackground(Ui.round(0x00000000, dp(20)));
+        iv.setClickable(true);
+        return iv;
+    }
+
+    /**
+     * Menu jako panel zdola, uspořádané pro palec pravé ruky: nahoře rolovací seznam funkcí
+     * (zarovnaný doprava, vidět první tři), pod ním řádek webu, rozšíření, dlaždice a dole řada ikon.
+     */
+    private void showMenu() {
+        hideKeyboard();
+        android.app.Dialog sheet = new android.app.Dialog(this);
+        sheet.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        boolean page = !isHome(current);
+        String host = current.pageHost;
+        WebExtension ubo = exts.get(Addons.UBO_ID);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(14), dp(8), dp(14), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF0B0C0F);
+        bg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
+        root.setBackground(bg);
+        View handle = new View(this);
+        handle.setBackground(Ui.round(0xFF5A5D66, dp(3)));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(40), dp(5));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = dp(12);
+        root.addView(handle, hlp);
+
+        // --- karta: rolovací seznam funkcí + řádek webu
+        LinearLayout card = sheetCard(root);
+        LinearLayout items = new LinearLayout(this);
+        items.setOrientation(LinearLayout.VERTICAL);
+        if (page) {
+            sheetRow(items, R.drawable.ic_format_size, "Velikost písma", sheet, 23);
+            sheetRow(items, R.drawable.ic_article, "Čtečka", sheet, 24);
+            sheetRow(items, R.drawable.ic_search, "Najít na stránce", sheet, 5);
+        }
+        sheetRow(items, R.drawable.ic_history, "Historie", sheet, 4);
+        sheetRow(items, R.drawable.ic_visibility_off, "Nový anonymní panel", sheet, 22);
+        if (page && Prefs.autofill(this)) sheetRow(items, R.drawable.ic_key, "Vyplnit přihlášení", sheet, 14);
+        if (ubo != null) sheetRow(items, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
+        if (page && ubo != null) sheetRow(items, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
+        if (page) {
+            sheetRow(items, R.drawable.ic_desktop_windows, current.desktop ? "Verze pro mobil" : "Verze pro počítač", sheet, 6);
+            sheetRow(items, R.drawable.ic_movie, "Stáhnout video", sheet, 18);
+            sheetRow(items, R.drawable.ic_picture_in_picture_alt, "Obraz v obraze", sheet, 25);
+            sheetRow(items, R.drawable.ic_add_to_home_screen, "Přidat na plochu", sheet, 26);
+            sheetRow(items, R.drawable.ic_print, "Tisk / uložit jako PDF", sheet, 28);
+            sheetRow(items, R.drawable.ic_open_in_new, "Otevřít v jiné aplikaci", sheet, 8);
+        }
+        ScrollView list = new ScrollView(this);
+        list.setVerticalFadingEdgeEnabled(true);
+        list.setFadingEdgeLength(dp(24));
+        list.addView(items);
+        int rows = Math.min(3, items.getChildCount());
+        card.addView(list, new LinearLayout.LayoutParams(-1, rows * dp(54) + (items.getChildCount() > 3 ? dp(22) : 0)));
+
+        if (page) {
+            sheetDivider(card);
+            LinearLayout head = new LinearLayout(this);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(dp(20), dp(6), dp(8), dp(6));
+            String title = current.title;
+            TextView name = Ui.line(this, host != null ? displayUrl(host) : (title == null ? "" : title), 17, Ui.TEXT_DIM);
+            head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (ubo != null) {
+                // uBO: ikona a počet zablokovaných na stránce; klepnutí = jeho okno (vypnutí pro web apod.)
+                View shield = extensionButton(ubo, sheet, true);
+                if (shield != null) head.addView(shield, new LinearLayout.LayoutParams(dp(48), dp(44)));
+            }
+            boolean fav = Bookmarks.get(this).byUrl(current.url()) != null;
+            ImageView star = icon(fav ? R.drawable.ic_star_fill : R.drawable.ic_star, fav ? Ui.ACCENT_LIGHT : Ui.TEXT);
+            star.setOnClickListener(v -> {
+                sheet.dismiss();
+                onMenu(21);
+            });
+            head.addView(star, new LinearLayout.LayoutParams(dp(48), dp(44)));
+            ImageView share = icon(R.drawable.ic_share, Ui.TEXT);
+            share.setOnClickListener(v -> {
+                sheet.dismiss();
+                onMenu(7);
+            });
+            head.addView(share, new LinearLayout.LayoutParams(dp(48), dp(44)));
+            card.addView(head);
+        }
+
+        // --- tlačítka rozšíření (kromě uBO, ten je u webu)
+        LinearLayout extRow = new LinearLayout(this);
+        extRow.setGravity(Gravity.CENTER_VERTICAL);
+        extRow.setPadding(dp(14), dp(4), dp(14), dp(4));
+        for (WebExtension e : exts.values()) {
+            if (page && Addons.UBO_ID.equals(e.id)) continue;
+            View b = extensionButton(e, sheet, false);
+            if (b != null) extRow.addView(b, new LinearLayout.LayoutParams(dp(52), dp(48)));
+        }
+        if (extRow.getChildCount() > 0) {
+            LinearLayout c2 = sheetCard(root);
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(extRow);
+            c2.addView(hs);
+        }
+
+        // --- dlaždice (blízko palce)
+        LinearLayout c1 = sheetCard(root);
+        LinearLayout tiles = new LinearLayout(this);
+        tiles.setPadding(dp(10), dp(10), dp(10), dp(10));
+        sheetTile(tiles, R.drawable.ic_star, "Oblíbené", sheet, 20);
+        sheetTile(tiles, R.drawable.ic_download, "Stahování", sheet, 15);
+        sheetTile(tiles, R.drawable.ic_extension, "Rozšíření", sheet, 16);
+        sheetTile(tiles, R.drawable.ic_settings, "Nastavení", sheet, 11);
+        c1.addView(tiles);
+
+        // --- úplně dole řada ikon
+        LinearLayout bar = new LinearLayout(this);
+        bar.setPadding(dp(8), 0, dp(8), 0);
+        sheetIcon(bar, R.drawable.ic_arrow_forward, sheet, 1, page && current.canForward);
+        sheetIcon(bar, R.drawable.ic_refresh, sheet, 2, page);
+        sheetIcon(bar, R.drawable.ic_close, sheet, 9, true);
+        sheetIcon(bar, R.drawable.ic_power_settings_new, sheet, 19, true);
+        root.addView(bar);
+
+        sheet.setContentView(root);
+        android.view.Window w = sheet.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.setDimAmount(0.5f);
+            w.setWindowAnimations(android.R.style.Animation_InputMethod);
+        }
+        sheet.show();
+    }
+
+    /** Tlačítko rozšíření s ikonou a odznakem (počet). Klepnutí = jeho okno, podržení = správa. */
+    private View extensionButton(WebExtension ext, android.app.Dialog sheet, boolean compact) {
+        WebExtension.Action a = actionFor(ext.id);
+        if (a == null) return null;
+        FrameLayout b = new FrameLayout(this);
+        b.setPadding(dp(8), dp(6), dp(8), dp(6));
+        b.setClickable(true);
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setImageResource(R.drawable.ic_extension);
+        iv.setColorFilter(Ui.ACCENT_LIGHT);
+        b.addView(iv, new FrameLayout.LayoutParams(dp(compact ? 24 : 28), dp(compact ? 24 : 28), Gravity.CENTER));
+        if (a.icon != null) {
+            a.icon.getBitmap(dp(48)).accept(bmp -> {
+                if (bmp != null) {
+                    iv.clearColorFilter();
+                    iv.setImageBitmap(bmp);
+                }
+            }, e -> { });
+        }
+        String badge = a.badgeText;
+        if (badge != null && !badge.isEmpty()) {
+            TextView t = Ui.text(this, badge, 9, Ui.TEXT);
+            t.setPadding(dp(4), 0, dp(4), 0);
+            t.setBackground(Ui.round(0xFF5A5D66, dp(8)));
+            b.addView(t, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
+        }
+        if (Boolean.FALSE.equals(a.enabled)) b.setAlpha(0.4f);
+        b.setContentDescription(Addons.name(ext));
+        b.setOnClickListener(v -> {
+            sheet.dismiss();
+            clickExtension(ext.id);
+        });
+        b.setOnLongClickListener(v -> {
+            sheet.dismiss();
+            startActivity(new Intent(this, ExtensionsActivity.class));
+            return true;
+        });
+        return b;
+    }
+
+    private LinearLayout sheetCard(LinearLayout root) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(Ui.round(0xFF15171B, dp(24)));
+        c.setClipToOutline(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(12);
+        root.addView(c, lp);
+        return c;
+    }
+
+    private void sheetDivider(LinearLayout parent) {
+        View d = new View(this);
+        d.setBackgroundColor(0xFF2A2D33);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
+        lp.leftMargin = dp(16);
+        lp.rightMargin = dp(16);
+        parent.addView(d, lp);
+    }
+
+    private void sheetTile(LinearLayout row, int icon, String label, android.app.Dialog sheet, int action) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(14), 0, dp(12));
+        t.setBackground(Ui.round(0xFF1E2026, dp(20)));
+        t.setClickable(true);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(icon);
+        iv.setColorFilter(Ui.ACCENT_LIGHT);
+        t.addView(iv, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        TextView tv = Ui.line(this, label, 13, Ui.TEXT);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(4), dp(8), dp(4), 0);
+        t.addView(tv);
+        t.setOnClickListener(v -> {
+            sheet.dismiss();
+            onMenu(action);
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.leftMargin = dp(4);
+        lp.rightMargin = dp(4);
+        row.addView(t, lp);
+    }
+
+    private TextView sheetRow(LinearLayout parent, int icon, String label, android.app.Dialog sheet, int action) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        r.setPadding(dp(20), 0, dp(20), 0);
+        r.setClickable(true);
+        TextView tv = Ui.line(this, label, 17, Ui.TEXT);
+        tv.setGravity(Gravity.END);
+        tv.setPadding(0, 0, dp(18), 0);
+        r.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(icon);
+        iv.setColorFilter(Ui.TEXT);
+        r.addView(iv, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        r.setOnClickListener(v -> {
+            sheet.dismiss();
+            onMenu(action);
+        });
+        parent.addView(r, new LinearLayout.LayoutParams(-1, dp(54)));
+        return tv;
+    }
+
+    private void sheetIcon(LinearLayout bar, int icon, android.app.Dialog sheet, int action, boolean enabled) {
+        ImageView iv = icon(icon, Ui.TEXT);
+        iv.setAlpha(enabled ? 1f : 0.3f);
+        iv.setEnabled(enabled);
+        iv.setOnClickListener(v -> {
+            sheet.dismiss();
+            onMenu(action);
+        });
+        bar.addView(iv, new LinearLayout.LayoutParams(0, dp(52), 1f));
+    }
+
+    private boolean onMenu(int action) {
+        String url = current.url();
+        GeckoSession s = current.session;
+        switch (action) {
+            case 1:
+                if (s != null) s.goForward();
+                return true;
+            case 2:
+                if (s != null) s.reload();
+                return true;
+            case 3:
+                switchTo(newTab(HOME));
+                focusUrl();
+                return true;
+            case 4:
+                startActivityForResult(new Intent(this, HistoryActivity.class), REQ_HISTORY);
+                return true;
+            case 5:
+                openFind();
+                return true;
+            case 6:
+                current.desktop = !current.desktop;
+                if (s != null) {
+                    s.getSettings().setUserAgentMode(current.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
+                    s.getSettings().setViewportMode(current.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
+                    s.reload();
+                }
+                return true;
+            case 7:
+                if (isHome(current)) return true;
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, url);
+                startActivity(Intent.createChooser(send, null));
+                return true;
+            case 8:
+                if (isHome(current)) return true;
+                Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                startActivity(Intent.createChooser(open, null));
+                return true;
+            case 9:
+                closeTab(current);
+                if (isHome(current)) focusUrl();
+                return true;
+            case 11:
+                startActivity(new Intent(this, SettingsActivity.class));
+                return true;
+            case 13: {
+                // záznamník požadavků uBO
+                WebExtension ubo = exts.get(Addons.UBO_ID);
+                if (ubo != null && ubo.metaData.baseUrl != null) {
+                    switchTo(newTab(ubo.metaData.baseUrl + "logger-ui.html"));
+                }
+                return true;
+            }
+            case 14:
+                requestAutofill();
+                return true;
+            case 15:
+                startActivityForResult(new Intent(this, DownloadsActivity.class), REQ_DOWNLOADS);
+                return true;
+            case 16:
+                startActivity(new Intent(this, ExtensionsActivity.class));
+                return true;
+            case 17: {
+                // nastavení uBO (seznamy filtrů, vlastní pravidla, výjimky)
+                WebExtension ubo = exts.get(Addons.UBO_ID);
+                if (ubo != null && ubo.metaData.optionsPageUrl != null) switchTo(newTab(ubo.metaData.optionsPageUrl));
+                return true;
+            }
+            case 18:
+                findVideos();
+                return true;
+            case 19:
+                quitApp();
+                return true;
+            case 20:
+                startActivityForResult(new Intent(this, BookmarksActivity.class), REQ_BOOKMARKS);
+                return true;
+            case 21: {
+                Bookmarks bm = Bookmarks.get(this);
+                if (bm.byUrl(url) != null) {
+                    bm.deleteUrl(url);
+                    Toast.makeText(this, "Odebráno z oblíbených", Toast.LENGTH_SHORT).show();
+                } else if (!isHome(current)) {
+                    String t = current.title;
+                    bm.add(bm.quickAccess(), t == null || t.isEmpty() ? displayUrl(url) : t, url);
+                    Toast.makeText(this, "Přidáno do Rychlého přístupu", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
+            case 22:
+                switchTo(newTab(HOME, true));
+                focusUrl();
+                return true;
+            case 23:
+                askZoom();
+                return true;
+            case 24:
+                openReader();
+                return true;
+            case 25:
+                startPip(false);
+                return true;
+            case 26:
+                addToHome();
+                return true;
+            case 28:
+                print(current);
+                return true;
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ úvodní stránka
+
+    private ScrollView homeView;
+
+    /** Nový panel: místo prázdné stránky oblíbené (Rychlý přístup). */
+    private void updateHome() {
+        if (homeView == null) return;
+        if (current == null || !isHome(current)) {
+            homeView.setVisibility(View.GONE);
+            return;
+        }
+        homeView.removeAllViews();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(40), dp(16), dp(24));
+        homeView.addView(col);
+
+        LinearLayout logo = new LinearLayout(this);
+        logo.setGravity(Gravity.CENTER);
+        ImageView li = new ImageView(this);
+        li.setImageResource(R.mipmap.ic_launcher);
+        logo.addView(li, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView lt = Ui.text(this, "PBrowser", 26, Ui.TEXT);
+        lt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        lt.setPadding(dp(12), 0, 0, 0);
+        logo.addView(lt);
+        col.addView(logo);
+
+        Bookmarks bm = Bookmarks.get(this);
+        List<Bookmarks.Item> favs = bm.top(40);
+        homeSection(col, Bookmarks.QUICK, v -> onMenu(20));
+        LinearLayout grid = homeGrid(col);
+        for (Bookmarks.Item f : favs) {
+            homeTile(grid, f.title, f.url, () -> new android.app.AlertDialog.Builder(this)
+                    .setTitle(f.title)
+                    .setItems(new String[]{"Otevřít v novém panelu", "Odebrat z Rychlého přístupu"}, (d, w) -> {
+                        if (w == 0) switchTo(newTab(f.url));
+                        else {
+                            bm.delete(f.id);
+                            updateHome();
+                        }
+                    }).show());
+        }
+        if (favs.isEmpty()) {
+            TextView hint = Ui.text(this, "Stránku sem přidáš hvězdičkou v menu (⋮). V Oblíbených můžeš do složky Rychlý přístup přesunout i cokoli dalšího.", 13, Ui.TEXT_DIM);
+            hint.setPadding(dp(4), dp(4), dp(4), dp(8));
+            col.addView(hint, col.indexOfChild(grid));
+        }
+        homeGridFinish(grid);
+        homeView.setVisibility(View.VISIBLE);
+    }
+
+    private void homeSection(LinearLayout col, String title, View.OnClickListener more) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(4), dp(28), dp(4), dp(8));
+        row.addView(Ui.text(this, title, 15, Ui.ACCENT_LIGHT), new LinearLayout.LayoutParams(0, -2, 1f));
+        if (more != null) {
+            TextView all = Ui.text(this, "Vše ›", 14, Ui.TEXT_DIM);
+            all.setOnClickListener(more);
+            all.setPadding(dp(8), dp(4), dp(4), dp(4));
+            row.addView(all);
+        }
+        col.addView(row);
+    }
+
+    /** Mřížka po čtyřech. */
+    private LinearLayout homeGrid(LinearLayout col) {
+        LinearLayout g = new LinearLayout(this);
+        g.setOrientation(LinearLayout.VERTICAL);
+        col.addView(g);
+        return g;
+    }
+
+    private void homeTile(LinearLayout grid, String label, String url, Runnable longPress) {
+        LinearLayout row = grid.getChildCount() == 0 ? null : (LinearLayout) grid.getChildAt(grid.getChildCount() - 1);
+        if (row == null || row.getChildCount() >= 4) {
+            row = new LinearLayout(this);
+            grid.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setPadding(dp(4), dp(8), dp(4), dp(8));
+        t.setClickable(true);
+        FrameLayout circle = new FrameLayout(this);
+        circle.setBackground(Ui.round(0xFF1E2026, dp(18)));
+        String host = Uri.parse(url).getHost();
+        Bitmap ic = Bookmarks.get(this).icon(host);
+        if (ic != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(ic);
+            circle.addView(iv, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+        } else {
+            String base = host == null ? "?" : (host.startsWith("www.") ? host.substring(4) : host);
+            TextView letter = Ui.text(this, base.isEmpty() ? "?" : base.substring(0, 1).toUpperCase(), 22, Ui.ACCENT_LIGHT);
+            letter.setGravity(Gravity.CENTER);
+            circle.addView(letter, new FrameLayout.LayoutParams(-1, -1));
+        }
+        t.addView(circle, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        TextView tv = Ui.line(this, label, 12, Ui.TEXT);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(0, dp(6), 0, 0);
+        t.addView(tv, new LinearLayout.LayoutParams(-1, -2));
+        t.setOnClickListener(v -> {
+            hideKeyboard();
+            urlField.clearFocus();
+            load(current, url);
+        });
+        t.setOnLongClickListener(v -> {
+            longPress.run();
+            return true;
+        });
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+    }
+
+    /** Doplní poslední řádek mřížky prázdnými místy, ať dlaždice nejsou roztažené. */
+    private void homeGridFinish(LinearLayout grid) {
+        if (grid.getChildCount() == 0) return;
+        LinearLayout row = (LinearLayout) grid.getChildAt(grid.getChildCount() - 1);
+        while (row.getChildCount() < 4) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+    }
+
+    // ------------------------------------------------------------------ čtečka, plocha, tisk
+
+    private void openReader() {
+        Tab t = current;
+        helper.request("reader", r -> {
+            if (!(r instanceof JSONObject) || ((JSONObject) r).optString("content").length() < 200) {
+                Toast.makeText(this, helperError("Tady čtečka nenašla článek"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            ReaderActivity.article = (JSONObject) r;
+            ReaderActivity.pageUrl = t.url();
+            startActivityForResult(new Intent(this, ReaderActivity.class), REQ_READER);
+        });
+    }
+
+    /** Text chyby, když vestavěný pomocník neběží (jinak výchozí text). */
+    private String helperError(String fallback) {
+        String e = helper.error();
+        return e != null ? "Vestavěné rozšíření se nenačetlo: " + e : fallback;
+    }
+
+    /** Zástupce webu na ploše (s ikonou webu, nebo s písmenem). */
+    private void addToHome() {
+        android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+        if (sm == null || !sm.isRequestPinShortcutSupported()) {
+            Toast.makeText(this, "Spouštěč neumí přidat zástupce", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String url = current.url();
+        String host = Uri.parse(url).getHost();
+        String title = current.title;
+        if (title == null || title.isEmpty()) title = displayUrl(host);
+        int size = 288;
+        Bitmap icon = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(icon);
+        c.drawColor(0xFFF2F4F8);
+        Bitmap fav = Bookmarks.get(this).icon(host);
+        if (fav != null) {
+            int s = 120;
+            c.drawBitmap(fav, null, new android.graphics.Rect((size - s) / 2, (size - s) / 2, (size + s) / 2, (size + s) / 2),
+                    new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+        } else {
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setColor(0xFF1E5BE6);
+            p.setTextSize(110);
+            p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            p.setTextAlign(android.graphics.Paint.Align.CENTER);
+            String base = host == null ? "?" : (host.startsWith("www.") ? host.substring(4) : host);
+            c.drawText(base.substring(0, 1).toUpperCase(), size / 2f, size / 2f + 38, p);
+        }
+        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(this, BrowserActivity.class);
+        android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(this, "web-" + url.hashCode())
+                .setShortLabel(title.length() > 24 ? title.substring(0, 24) : title)
+                .setLongLabel(title)
+                .setIcon(android.graphics.drawable.Icon.createWithAdaptiveBitmap(icon))
+                .setIntent(open)
+                .build();
+        sm.requestPinShortcut(info, null);
+    }
+
+    /** Tisk přes systém (i uložení jako PDF) – Gecko vyrobí PDF stránky. */
+    private void print(Tab t) {
+        if (t == null || t.session == null) return;
+        String title = t.title == null || t.title.isEmpty() ? "PBrowser" : t.title;
+        t.session.saveAsPdf().accept(pdf -> {
+            if (pdf == null) return;
+            android.print.PrintManager pm = (android.print.PrintManager) getSystemService(PRINT_SERVICE);
+            pm.print(title, new GeckoViewPrintDocumentAdapter(pdf, this), null);
+        }, e -> Toast.makeText(this, "Tisk se nepovedl", Toast.LENGTH_SHORT).show());
+    }
+
+    // ------------------------------------------------------------------ stahování videí
+
+    /** Kontextová nabídka při podržení: odkaz, obrázek, video. */
+    private void contextMenu(Tab t, GeckoSession.ContentDelegate.ContextElement el) {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        String link = el.linkUri;
+        String src = el.srcUri;
+        if (link != null && !link.startsWith("javascript:")) {
+            labels.add("Otevřít v novém panelu");
+            acts.add(() -> {
+                Tab n = newTab(link, t.priv);
+                n.parent = t;
+                n.desktop = t.desktop;
+                switchTo(n);
+            });
+            if (!t.priv) {
+                labels.add("Otevřít v anonymním panelu");
+                acts.add(() -> switchTo(newTab(link, true)));
+            }
+            labels.add("Kopírovat odkaz");
+            acts.add(() -> copy(link));
+            labels.add("Sdílet odkaz");
+            acts.add(() -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, link), null)));
+            labels.add("Stáhnout odkaz");
+            acts.add(() -> Downloader.url(this, link, null, null, null));
+        }
+        if (el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE && src != null) {
+            labels.add("Otevřít obrázek v novém panelu");
+            acts.add(() -> switchTo(newTab(src, t.priv)));
+            labels.add("Stáhnout obrázek");
+            acts.add(() -> Downloader.url(this, src, null, null, null));
+            labels.add("Kopírovat adresu obrázku");
+            acts.add(() -> copy(src));
+        }
+        if (el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO) {
+            labels.add("Stáhnout video");
+            acts.add(() -> downloadVideoAt(t, src));
+            labels.add("Obraz v obraze");
+            acts.add(() -> startPip(true));
+        }
+        if (labels.isEmpty()) return;
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setItems(labels.toArray(new String[0]), (d, w) -> acts.get(w).run());
+        String head = link != null ? link : src;
+        if (head != null) b.setTitle(displayUrl(head));
+        b.show();
+    }
+
+    private void copy(String text) {
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("odkaz", text));
+        Toast.makeText(this, "Zkopírováno", Toast.LENGTH_SHORT).show();
+    }
+
+    /** Video pod prstem: na X podle příspěvku z dat timeline, jinde přímo jeho adresa. */
+    private void downloadVideoAt(Tab t, String src) {
+        helper.request("videoAt", r -> {
+            JSONObject o = r instanceof JSONObject ? (JSONObject) r : new JSONObject();
+            JSONArray xs = o.optJSONArray("x");
+            String s = o.optString("src", "");
+            if (s.isEmpty() && src != null && src.startsWith("http")) s = src;
+            if (xs != null && xs.length() == 1) {
+                downloadXVideo(xs.optJSONObject(0));
+            } else if ((xs != null && xs.length() > 1) || s.isEmpty()) {
+                findVideos();
+            } else {
+                Downloader.url(this, s, null, "video/mp4", null);
+            }
+        });
+    }
+
+    private void downloadXVideo(JSONObject o) {
+        String name = null;
+        if (!o.optString("tweet").isEmpty()) {
+            name = "x_" + o.optString("user").replaceAll("[^A-Za-z0-9_]", "") + "_" + o.optString("tweet") + ".mp4";
+        }
+        Downloader.url(this, o.optString("url"), null, "video/mp4", name);
+    }
+
+    /** Najde videa na stránce (na X z dat timeline, jinde z prvků video) a nabídne stažení. */
+    private void findVideos() {
+        Tab t = current;
+        helper.request("videos", result -> {
+            List<JSONObject> videos = new ArrayList<>();
+            if (result instanceof JSONArray) {
+                JSONArray a = (JSONArray) result;
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.optJSONObject(i);
+                    if (o != null) videos.add(o);
+                }
+            }
+            if (videos.isEmpty()) {
+                boolean x = t.pageHost != null && (t.pageHost.endsWith("x.com") || t.pageHost.endsWith("twitter.com"));
+                Toast.makeText(this, helperError(x ? "Zatím žádné video – otevři příspěvek s videem (nebo stránku obnov)"
+                        : "Na stránce není video ke stažení"), Toast.LENGTH_LONG).show();
+                return;
+            }
+            String[] labels = new String[videos.size()];
+            for (int i = 0; i < videos.size(); i++) {
+                JSONObject o = videos.get(i);
+                StringBuilder b = new StringBuilder();
+                if (!o.optString("user").isEmpty()) b.append('@').append(o.optString("user")).append(": ");
+                String text = o.optString("text");
+                b.append(text.isEmpty() ? "video" : text);
+                b.append("\n");
+                if (o.optInt("h") > 0) b.append(o.optInt("w")).append('×').append(o.optInt("h")).append(" · ");
+                long ms = o.optLong("dur");
+                if (ms > 0) b.append(ms / 60000).append(':').append(String.format(java.util.Locale.ROOT, "%02d", (ms / 1000) % 60));
+                if (o.optBoolean("gif")) b.append(" GIF");
+                labels[i] = b.toString().trim();
+            }
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Stáhnout video")
+                    .setItems(labels, (d, w) -> downloadXVideo(videos.get(w)))
+                    .setNegativeButton("Zavřít", null)
+                    .show();
+        });
+    }
+
+    // ------------------------------------------------------------------ hledání na stránce
+
+    private void openFind() {
+        toolbar.setVisibility(View.GONE);
+        hideSuggestions();
+        findBar.setVisibility(View.VISIBLE);
+        findField.setText("");
+        findCount.setText("");
+        findField.requestFocus();
+        findField.post(() -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            imm.showSoftInput(findField, InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
+
+    /** text == null → další/předchozí výskyt. */
+    private void find(String text, int flags) {
+        if (current == null || current.session == null) return;
+        if (text != null && text.isEmpty()) {
+            current.session.getFinder().clear();
+            findCount.setText("");
+            return;
+        }
+        current.session.getFinder().setDisplayFlags(GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL);
+        current.session.getFinder().find(text, flags).accept(r -> {
+            if (r == null) return;
+            findCount.setText(r.total == 0 ? "0/0" : r.current + "/" + r.total);
+        }, e -> { });
+    }
+
+    private void closeFind() {
+        if (findBar.getVisibility() != View.VISIBLE) return;
+        if (current != null && current.session != null) current.session.getFinder().clear();
+        findBar.setVisibility(View.GONE);
+        barHidden = true;
+        showBar();
+        hideKeyboard();
+    }
+
+    // ------------------------------------------------------------------ Zpět
+
+    private void handleBack() {
+        if (popup != null) {
+            popup.dismiss();
+        } else if (fullScreen && current != null && current.session != null) {
+            current.session.exitFullScreen();
+        } else if (tabsOverlay.getVisibility() == View.VISIBLE) {
+            tabsOverlay.setVisibility(View.GONE);
+        } else if (findBar.getVisibility() == View.VISIBLE) {
+            closeFind();
+        } else if (urlField.hasFocus()) {
+            hideKeyboard();
+            urlField.clearFocus();
+            view.requestFocus();
+        } else if (current.canBack && current.session != null) {
+            current.session.goBack();
+        } else if (current.parent != null) {
+            closeTab(current);
+        } else if (current.external) {
+            closeTab(current);
+            moveTaskToBack(true);
+        } else {
+            moveTaskToBack(true);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        handleBack();   // Android 8–12; od 13 jde Zpět přes OnBackInvokedCallback
+    }
+
+    // ------------------------------------------------------------------ otevírání z jiných aplikací
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleIntent(intent);
+    }
+
+    private boolean handleIntent(Intent intent) {
+        if (intent == null) return false;
+        if (ACTION_OPEN.equals(intent.getAction())) {
+            // z obrazovky Rozšíření (nastavení rozšíření)
+            String url = intent.getStringExtra(EXTRA_URL);
+            setIntent(new Intent());
+            if (url == null) return false;
+            switchTo(newTab(url));
+            tabsOverlay.setVisibility(View.GONE);
+            return true;
+        }
+        if (!Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null) return false;
+        String scheme = intent.getData().getScheme();
+        if (!"http".equals(scheme) && !"https".equals(scheme)) return false;
+        String url = intent.getDataString();
+        setIntent(new Intent());
+        Tab t = newTab(url);
+        t.external = true;
+        switchTo(t);
+        tabsOverlay.setVisibility(View.GONE);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ delegáti Gecka (pro každý panel)
+
+    private final class Nav implements GeckoSession.NavigationDelegate {
+        private final Tab tab;
+
+        Nav(Tab tab) {
+            this.tab = tab;
+        }
+
+        // novější GeckoView má navíc hasUserGesture; obě podoby bez @Override, ať to sedí na každou verzi
+        public void onLocationChange(GeckoSession session, String url, List<ContentPermission> perms, Boolean hasUserGesture) {
+            locationChanged(tab, url);
+        }
+
+        public void onLocationChange(GeckoSession session, String url, List<ContentPermission> perms) {
+            locationChanged(tab, url);
+        }
+
+        @Override
+        public void onCanGoBack(GeckoSession session, boolean can) {
+            tab.canBack = can;
+        }
+
+        @Override
+        public void onCanGoForward(GeckoSession session, boolean can) {
+            tab.canForward = can;
+        }
+
+        @Override
+        public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession session, LoadRequest req) {
+            return GeckoResult.fromValue(handleLoad(tab, req.uri, req.isRedirect, true));
+        }
+
+        @Override
+        public GeckoResult<AllowOrDeny> onSubframeLoadRequest(GeckoSession session, LoadRequest req) {
+            return GeckoResult.fromValue(handleLoad(tab, req.uri, req.isRedirect, false));
+        }
+
+        /** target=_blank a window.open: nový panel navrch, Zpět ho zavře. */
+        @Override
+        public GeckoResult<GeckoSession> onNewSession(GeckoSession session, String uri) {
+            Tab t = newTab(uri, tab.priv);
+            t.parent = tab;
+            t.desktop = tab.desktop;
+            GeckoSession s = makeSession(t);
+            whenOpen(s, () -> attachExtensions(s));
+            switchTo(t);
+            return GeckoResult.fromValue(s);
+        }
+
+        @Override
+        public GeckoResult<String> onLoadError(GeckoSession session, String uri, WebRequestError error) {
+            Uri u = uri == null ? null : Uri.parse(uri);
+            if (u != null && "https".equals(u.getScheme()) && u.getHost() != null && u.getHost().equals(tab.upgradedHost)) {
+                tab.upgradedHost = null;
+                askHttp(tab, u);
+            }
+            return GeckoResult.fromValue(errorPage(uri, error));
+        }
+    }
+
+    private void locationChanged(Tab tab, String url) {
+        if (url == null) return;
+        // úvodní about:blank nové session nepřepíše adresu, která se teprve načítá
+        if (HOME.equals(url) && tab.url != null && !HOME.equals(tab.url) && tab.progress < 100) return;
+        tab.url = url;
+        String host = Uri.parse(url).getHost();
+        if (host != null && !host.equals(tab.pageHost)) {
+            tab.pageHost = host;
+            applyZoom(tab);
+        }
+        if (tab == current) {
+            showUrl();
+            updateHome();
+        }
+    }
+
+    /** Rozhodne o načtení adresy: https místo http, jiné aplikace (mailto:, tel:, intent: …). */
+    private AllowOrDeny handleLoad(Tab tab, String url, boolean redirect, boolean topLevel) {
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+        switch (scheme) {
+            case "http":
+                if (topLevel && httpsUpgrade(tab, uri, redirect)) return AllowOrDeny.DENY;
+                return AllowOrDeny.ALLOW;
+            case "https":
+            case "about":
+            case "data":
+            case "blob":
+            case "javascript":
+            case "moz-extension":
+            case "resource":
+            case "view-source":
+            case "file":
+                return AllowOrDeny.ALLOW;
+            case "intent":
+                openIntentUri(tab, url);
+                return AllowOrDeny.DENY;
+            default:
+                // mailto:, tel:, market:, aplikační odkazy …
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(this, "Žádná aplikace neumí otevřít " + scheme + ":", Toast.LENGTH_SHORT).show();
+                }
+                return AllowOrDeny.DENY;
+        }
+    }
+
+    private void openIntentUri(Tab tab, String s) {
+        try {
+            Intent i = Intent.parseUri(s, Intent.URI_INTENT_SCHEME);
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            i.setComponent(null);
+            i.setSelector(null);
+            try {
+                startActivity(i);
+            } catch (ActivityNotFoundException e) {
+                String fallback = i.getStringExtra("browser_fallback_url");
+                if (fallback != null && (fallback.startsWith("http://") || fallback.startsWith("https://"))) {
+                    load(tab, fallback);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Jednoduchá chybová stránka (Gecko ji sám nemá). */
+    private String errorPage(String uri, WebRequestError error) {
+        String title, text;
+        switch (error.code) {
+            case WebRequestError.ERROR_UNKNOWN_HOST:
+                title = "Web nejde najít";
+                text = "Adresa neexistuje, nebo telefon není připojený k internetu.";
+                break;
+            case WebRequestError.ERROR_CONNECTION_REFUSED:
+                title = "Web odmítl spojení";
+                text = "Server teď nepřijímá spojení.";
+                break;
+            case WebRequestError.ERROR_NET_TIMEOUT:
+                title = "Web neodpovídá";
+                text = "Spojení vypršelo. Zkus to za chvíli znovu.";
+                break;
+            case WebRequestError.ERROR_OFFLINE:
+                title = "Bez připojení";
+                text = "Telefon není připojený k internetu.";
+                break;
+            case WebRequestError.ERROR_SECURITY_BAD_CERT:
+            case WebRequestError.ERROR_SECURITY_SSL:
+                title = "Zabezpečené spojení selhalo";
+                text = "Certifikát webu není platný nebo spojení nejde ověřit. Někdo by mohl odposlouchávat.";
+                break;
+            default:
+                title = "Stránka se nenačetla";
+                text = "Chyba " + error.code + ".";
+        }
+        String html = "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                + "<title>" + esc(title) + "</title><style>body{margin:0;padding:48px 24px;background:#000;color:#fff;font-family:sans-serif}"
+                + "h1{font-size:24px;font-weight:500}p{color:#8E9099;line-height:1.5}code{color:#7DB0FF;word-break:break-all}"
+                + "a{display:inline-block;margin-top:20px;padding:12px 22px;border-radius:22px;background:#2D7BFF;color:#fff;text-decoration:none}</style></head>"
+                + "<body><h1>" + esc(title) + "</h1><p>" + esc(text) + "</p><p><code>" + esc(uri == null ? "" : uri) + "</code></p>"
+                + "<a href='" + esc(uri == null ? "about:blank" : uri) + "'>Zkusit znovu</a></body></html>";
+        return "data:text/html;charset=utf-8," + Uri.encode(html);
+    }
+
+    private static String esc(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&#39;").replace("\"", "&quot;");
+    }
+
+    private final class Progress implements GeckoSession.ProgressDelegate {
+        private final Tab tab;
+
+        Progress(Tab tab) {
+            this.tab = tab;
+        }
+
+        @Override
+        public void onPageStart(GeckoSession session, String url) {
+            tab.progress = 0;
+            tab.scrollY = 0;
+            String host = url == null ? null : Uri.parse(url).getHost();
+            if (host != null && !host.equals(tab.pageHost)) {
+                tab.pageHost = host;
+                applyZoom(tab);
+            }
+            if (url != null && !HOME.equals(url)) tab.url = url;
+            if (tab == current) {
+                progress.setVisibility(HOME.equals(url) ? View.GONE : View.VISIBLE);
+                updateHome();
+                showBar();
+                showUrl();
+            }
+        }
+
+        @Override
+        public void onPageStop(GeckoSession session, boolean success) {
+            tab.progress = 100;
+            if (tab == current) {
+                progress.setVisibility(View.GONE);
+                showUrl();
+                main.postDelayed(() -> captureThumb(tab), 600);
+            }
+        }
+
+        @Override
+        public void onProgressChange(GeckoSession session, int p) {
+            tab.progress = p;
+            if (tab != current) return;
+            progress.setProgress(p);
+            progress.setVisibility(p < 100 && !isHome(tab) ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private final class Hist implements GeckoSession.HistoryDelegate {
+        private final Tab tab;
+
+        Hist(Tab tab) {
+            this.tab = tab;
+        }
+
+        @Override
+        public GeckoResult<Boolean> onVisited(GeckoSession session, String url, String lastVisitedURL, int flags) {
+            boolean top = (flags & VISIT_TOP_LEVEL) != 0;
+            boolean redirect = (flags & (VISIT_REDIRECT_SOURCE | VISIT_REDIRECT_SOURCE_PERMANENT | VISIT_UNRECOVERABLE_ERROR)) != 0;
+            if (top && !redirect && url != null && (url.startsWith("http://") || url.startsWith("https://"))
+                    && prefHistory && !tab.priv) {
+                history.visit(url, tab.title);
+            }
+            return GeckoResult.fromValue(true);
+        }
+    }
+
+    private final class Content implements GeckoSession.ContentDelegate {
+        private final Tab tab;
+
+        Content(Tab tab) {
+            this.tab = tab;
+        }
+
+        @Override
+        public void onTitleChange(GeckoSession session, String title) {
+            tab.title = title;
+            if (!tab.priv && tab.url != null && title != null) history.setTitle(tab.url, title);
+        }
+
+        @Override
+        public void onCloseRequest(GeckoSession session) {
+            closeTab(tab);
+        }
+
+        @Override
+        public void onFullScreen(GeckoSession session, boolean full) {
+            if (tab != current) return;
+            setFullScreen(full);
+        }
+
+        @Override
+        public void onContextMenu(GeckoSession session, int screenX, int screenY, ContextElement element) {
+            if (element != null) contextMenu(tab, element);
+        }
+
+        @Override
+        public void onExternalResponse(GeckoSession session, WebResponse response) {
+            // .xpi z addons.mozilla.org → nainstalovat jako rozšíření
+            String type = null;
+            if (response.headers != null) for (Map.Entry<String, String> e : response.headers.entrySet()) {
+                if ("content-type".equalsIgnoreCase(e.getKey())) type = e.getValue();
+            }
+            if ((type != null && type.startsWith("application/x-xpinstall")) || Uri.parse(response.uri).getPath() != null
+                    && Uri.parse(response.uri).getPath().endsWith(".xpi")) {
+                try {
+                    if (response.body != null) response.body.close();
+                } catch (Exception ignored) {
+                }
+                Addons.setTop(BrowserActivity.this);
+                Addons.installUrl(BrowserActivity.this, response.uri, ext -> refreshExtensions());
+                return;
+            }
+            Downloader.save(BrowserActivity.this, response);
+        }
+
+        @Override
+        public void onCrash(GeckoSession session) {
+            recover(tab);
+        }
+
+        @Override
+        public void onKill(GeckoSession session) {
+            recover(tab);
+        }
+    }
+
+    /** Proces se stránkou spadl nebo ho systém ukončil – panel dostane novou session. */
+    private void recover(Tab tab) {
+        GeckoSession old = tab.session;
+        if (view.getSession() == old) view.releaseSession();
+        tab.session = null;
+        try {
+            if (old != null && old.isOpen()) old.close();
+        } catch (Exception ignored) {
+        }
+        if (tab == current) {
+            ensure(tab);
+            attachView(tab);
+        }
+    }
+
+    private void setFullScreen(boolean full) {
+        fullScreen = full;
+        if (full) {
+            toolbar.setVisibility(View.GONE);
+            findBar.setVisibility(View.GONE);
+        } else {
+            barHidden = true;
+            showBar();
+        }
+        setSystemBarsHidden(full);
+        updatePipParams(full);
+        if (full && pipPending) {
+            pipPending = false;
+            main.postDelayed(this::enterPip, 300);
+        }
+    }
+
+    private final class Media implements MediaSession.Delegate {
+        private final Tab tab;
+
+        Media(Tab tab) {
+            this.tab = tab;
+        }
+
+        @Override
+        public void onActivated(GeckoSession session, MediaSession ms) {
+            tab.media = ms;
+        }
+
+        @Override
+        public void onDeactivated(GeckoSession session, MediaSession ms) {
+            if (tab.media == ms) tab.media = null;
+            tab.playing = false;
+        }
+
+        @Override
+        public void onMetadata(GeckoSession session, MediaSession ms, MediaSession.Metadata meta) {
+            if (meta != null) tab.mediaTitle = meta.title;
+        }
+
+        @Override
+        public void onPlay(GeckoSession session, MediaSession ms) {
+            tab.media = ms;
+            tab.playing = true;
+        }
+
+        @Override
+        public void onPause(GeckoSession session, MediaSession ms) {
+            tab.playing = false;
+        }
+
+        @Override
+        public void onStop(GeckoSession session, MediaSession ms) {
+            tab.playing = false;
+        }
+
+        @Override
+        public void onFullscreen(GeckoSession session, MediaSession ms, boolean enabled, MediaSession.ElementMetadata meta) {
+            if (enabled && meta != null && meta.width > 0 && meta.height > 0) {
+                pipRatio = new android.util.Rational((int) meta.width, (int) meta.height);
+                if (tab == current) updatePipParams(true);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ dialogy stránky
+
+    private final class Prompts implements GeckoSession.PromptDelegate {
+        private final Tab tab;
+
+        Prompts(Tab tab) {
+            this.tab = tab;
+        }
+
+        private android.app.AlertDialog.Builder dialog(String title, String message) {
+            android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(BrowserActivity.this);
+            if (title != null && !title.isEmpty()) b.setTitle(title);
+            if (message != null && !message.isEmpty()) b.setMessage(message);
+            return b;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onAlertPrompt(GeckoSession session, AlertPrompt prompt) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            dialog(prompt.title, prompt.message)
+                    .setPositiveButton("OK", null)
+                    .setOnDismissListener(x -> res.complete(prompt.dismiss()))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onButtonPrompt(GeckoSession session, ButtonPrompt prompt) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            PromptResponse[] answer = {null};
+            dialog(prompt.title, prompt.message)
+                    .setPositiveButton("OK", (d, w) -> answer[0] = prompt.confirm(ButtonPrompt.Type.POSITIVE))
+                    .setNegativeButton("Zrušit", (d, w) -> answer[0] = prompt.confirm(ButtonPrompt.Type.NEGATIVE))
+                    .setOnDismissListener(x -> res.complete(answer[0] != null ? answer[0] : prompt.dismiss()))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onTextPrompt(GeckoSession session, TextPrompt prompt) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            EditText input = new EditText(BrowserActivity.this);
+            input.setText(prompt.defaultValue);
+            input.setSingleLine(true);
+            FrameLayout box = new FrameLayout(BrowserActivity.this);
+            box.setPadding(dp(20), dp(4), dp(20), 0);
+            box.addView(input);
+            PromptResponse[] answer = {null};
+            dialog(prompt.title, prompt.message)
+                    .setView(box)
+                    .setPositiveButton("OK", (d, w) -> answer[0] = prompt.confirm(input.getText().toString()))
+                    .setNegativeButton("Zrušit", null)
+                    .setOnDismissListener(x -> res.complete(answer[0] != null ? answer[0] : prompt.dismiss()))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onAuthPrompt(GeckoSession session, AuthPrompt prompt) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            boolean onlyPassword = (prompt.authOptions.flags & AuthPrompt.AuthOptions.Flags.ONLY_PASSWORD) != 0;
+            LinearLayout box = new LinearLayout(BrowserActivity.this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(20), dp(4), dp(20), 0);
+            EditText user = new EditText(BrowserActivity.this);
+            user.setHint("Jméno");
+            user.setSingleLine(true);
+            user.setText(prompt.authOptions.username);
+            EditText pass = new EditText(BrowserActivity.this);
+            pass.setHint("Heslo");
+            pass.setSingleLine(true);
+            pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            if (!onlyPassword) box.addView(user);
+            box.addView(pass);
+            PromptResponse[] answer = {null};
+            dialog(prompt.title != null ? prompt.title : "Přihlášení", prompt.message)
+                    .setView(box)
+                    .setPositiveButton("Přihlásit", (d, w) -> answer[0] = onlyPassword
+                            ? prompt.confirm(pass.getText().toString())
+                            : prompt.confirm(user.getText().toString(), pass.getText().toString()))
+                    .setNegativeButton("Zrušit", null)
+                    .setOnDismissListener(x -> res.complete(answer[0] != null ? answer[0] : prompt.dismiss()))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onChoicePrompt(GeckoSession session, ChoicePrompt prompt) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            List<ChoicePrompt.Choice> flat = new ArrayList<>();
+            flatten(prompt.choices, flat);
+            if (flat.isEmpty()) {
+                res.complete(prompt.dismiss());
+                return res;
+            }
+            String[] labels = new String[flat.size()];
+            for (int i = 0; i < flat.size(); i++) labels[i] = flat.get(i).label;
+            PromptResponse[] answer = {null};
+            android.app.AlertDialog.Builder b = dialog(prompt.title, null);
+            if (prompt.type == ChoicePrompt.Type.MULTIPLE) {
+                boolean[] checked = new boolean[flat.size()];
+                for (int i = 0; i < flat.size(); i++) checked[i] = flat.get(i).selected;
+                b.setMultiChoiceItems(labels, checked, (d, which, on) -> checked[which] = on)
+                        .setPositiveButton("OK", (d, w) -> {
+                            List<ChoicePrompt.Choice> sel = new ArrayList<>();
+                            for (int i = 0; i < flat.size(); i++) if (checked[i]) sel.add(flat.get(i));
+                            answer[0] = prompt.confirm(sel.toArray(new ChoicePrompt.Choice[0]));
+                        })
+                        .setNegativeButton("Zrušit", null);
+            } else {
+                int sel = -1;
+                for (int i = 0; i < flat.size(); i++) if (flat.get(i).selected) sel = i;
+                b.setSingleChoiceItems(labels, sel, (d, which) -> {
+                    answer[0] = prompt.confirm(flat.get(which));
+                    d.dismiss();
+                });
+            }
+            b.setOnDismissListener(x -> res.complete(answer[0] != null ? answer[0] : prompt.dismiss())).show();
+            return res;
+        }
+
+        private void flatten(ChoicePrompt.Choice[] in, List<ChoicePrompt.Choice> out) {
+            if (in == null) return;
+            for (ChoicePrompt.Choice c : in) {
+                if (c.items != null) flatten(c.items, out);
+                else if (!c.separator && !c.disabled) out.add(c);
+            }
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onDateTimePrompt(GeckoSession session, DateTimePrompt prompt) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            String def = prompt.defaultValue == null ? "" : prompt.defaultValue;
+            PromptResponse[] answer = {null};
+            if (prompt.type == DateTimePrompt.Type.TIME) {
+                int h = cal.get(java.util.Calendar.HOUR_OF_DAY), m = cal.get(java.util.Calendar.MINUTE);
+                try {
+                    String[] p = def.split(":");
+                    h = Integer.parseInt(p[0]);
+                    m = Integer.parseInt(p[1]);
+                } catch (Exception ignored) {
+                }
+                android.app.TimePickerDialog d = new android.app.TimePickerDialog(BrowserActivity.this,
+                        (v, hh, mm) -> answer[0] = prompt.confirm(String.format(java.util.Locale.ROOT, "%02d:%02d", hh, mm)), h, m, true);
+                d.setOnDismissListener(x -> res.complete(answer[0] != null ? answer[0] : prompt.dismiss()));
+                d.show();
+                return res;
+            }
+            int y = cal.get(java.util.Calendar.YEAR), mo = cal.get(java.util.Calendar.MONTH), da = cal.get(java.util.Calendar.DAY_OF_MONTH);
+            try {
+                String[] p = def.split("[-T]");
+                y = Integer.parseInt(p[0]);
+                mo = Integer.parseInt(p[1]) - 1;
+                if (p.length > 2) da = Integer.parseInt(p[2]);
+            } catch (Exception ignored) {
+            }
+            boolean withTime = prompt.type == DateTimePrompt.Type.DATETIME_LOCAL;
+            boolean month = prompt.type == DateTimePrompt.Type.MONTH;
+            android.app.DatePickerDialog d = new android.app.DatePickerDialog(BrowserActivity.this, (v, yy, mm, dd) -> {
+                String date = month ? String.format(java.util.Locale.ROOT, "%04d-%02d", yy, mm + 1)
+                        : String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", yy, mm + 1, dd);
+                if (!withTime) {
+                    answer[0] = prompt.confirm(date);
+                    return;
+                }
+                answer[0] = prompt.confirm(date + "T12:00");
+            }, y, mo, da);
+            d.setOnDismissListener(x -> res.complete(answer[0] != null ? answer[0] : prompt.dismiss()));
+            d.show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onFilePrompt(GeckoSession session, FilePrompt prompt) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE);
+            String[] types = prompt.mimeTypes;
+            if (types != null && types.length == 1 && types[0] != null && types[0].contains("/")) {
+                i.setType(types[0]);
+            } else {
+                i.setType("*/*");
+                if (types != null && types.length > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types);
+            }
+            if (prompt.type == FilePrompt.Type.MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            filePrompt = prompt;
+            fileResult = res;
+            try {
+                startActivityForResult(i, REQ_FILE);
+            } catch (ActivityNotFoundException e) {
+                filePrompt = null;
+                fileResult = null;
+                res.complete(prompt.dismiss());
+            }
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onPopupPrompt(GeckoSession session, PopupPrompt prompt) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            if (Prefs.popups(BrowserActivity.this)) {
+                res.complete(prompt.confirm(AllowOrDeny.ALLOW));
+                return res;
+            }
+            PromptResponse[] answer = {null};
+            dialog("Web chce otevřít nové okno", prompt.targetUri)
+                    .setPositiveButton("Povolit", (d, w) -> answer[0] = prompt.confirm(AllowOrDeny.ALLOW))
+                    .setNegativeButton("Zakázat", (d, w) -> answer[0] = prompt.confirm(AllowOrDeny.DENY))
+                    .setOnDismissListener(x -> res.complete(answer[0] != null ? answer[0] : prompt.confirm(AllowOrDeny.DENY)))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onBeforeUnloadPrompt(GeckoSession session, BeforeUnloadPrompt prompt) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            PromptResponse[] answer = {null};
+            dialog("Opustit stránku?", "Změny, které jsi udělal, se možná neuloží.")
+                    .setPositiveButton("Opustit", (d, w) -> answer[0] = prompt.confirm(AllowOrDeny.ALLOW))
+                    .setNegativeButton("Zůstat", (d, w) -> answer[0] = prompt.confirm(AllowOrDeny.DENY))
+                    .setOnDismissListener(x -> res.complete(answer[0] != null ? answer[0] : prompt.confirm(AllowOrDeny.DENY)))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onRepostConfirmPrompt(GeckoSession session, RepostConfirmPrompt prompt) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            PromptResponse[] answer = {null};
+            dialog("Odeslat formulář znovu?", "Stránka znovu pošle data, která jsi už odeslal (třeba objednávku).")
+                    .setPositiveButton("Odeslat", (d, w) -> answer[0] = prompt.confirm(AllowOrDeny.ALLOW))
+                    .setNegativeButton("Zrušit", (d, w) -> answer[0] = prompt.confirm(AllowOrDeny.DENY))
+                    .setOnDismissListener(x -> res.complete(answer[0] != null ? answer[0] : prompt.confirm(AllowOrDeny.DENY)))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onSharePrompt(GeckoSession session, SharePrompt prompt) {
+            StringBuilder text = new StringBuilder();
+            if (prompt.text != null) text.append(prompt.text);
+            if (prompt.uri != null) {
+                if (text.length() > 0) text.append('\n');
+                text.append(prompt.uri);
+            }
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text.toString());
+            if (prompt.title != null) send.putExtra(Intent.EXTRA_SUBJECT, prompt.title);
+            try {
+                startActivity(Intent.createChooser(send, null));
+                return GeckoResult.fromValue(prompt.confirm(SharePrompt.Result.SUCCESS));
+            } catch (Exception e) {
+                return GeckoResult.fromValue(prompt.confirm(SharePrompt.Result.FAILURE));
+            }
+        }
+    }
+
+    private GeckoSession.PromptDelegate.FilePrompt filePrompt;
+    private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> fileResult;
+
+    // ------------------------------------------------------------------ jen HTTPS
+
+    /** Weby, kde uživatel v tomhle spuštění povolil nezabezpečené http. */
+    private final java.util.Set<String> httpAllowed = new java.util.HashSet<>();
+
+    /** Adresu http převede na https (když je zapnuté „Jen HTTPS“). Vrací true, pokud přesměrovala. */
+    private boolean httpsUpgrade(Tab tab, Uri uri, boolean redirect) {
+        if (!Prefs.httpsOnly(this)) return false;
+        String host = uri.getHost();
+        if (host == null || httpAllowed.contains(host) || isLocal(host)) return false;
+        if (redirect && host.equals(tab.upgradedHost)) {
+            // web sám přesměroval https zpátky na http → https neumí
+            tab.upgradedHost = null;
+            main.post(() -> askHttp(tab, uri));
+            return true;
+        }
+        tab.upgradedHost = host;
+        String https = uri.buildUpon().scheme("https").build().toString();
+        main.post(() -> {
+            tab.url = https;
+            if (tab.session != null) tab.session.loadUri(https);
+        });
+        return true;
+    }
+
+    private static boolean isLocal(String host) {
+        return host.equals("localhost") || host.endsWith(".local") || host.matches("^(10|127|192\\.168|172\\.(1[6-9]|2\\d|3[01]))\\..*");
+    }
+
+    private void askHttp(Tab tab, Uri uri) {
+        String host = uri.getHost();
+        Uri http = uri.buildUpon().scheme("http").build();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Web neumí zabezpečené spojení")
+                .setMessage(host + " nejde otevřít přes HTTPS. Přes nezabezpečené HTTP může kdokoli po cestě vidět a měnit, co si čteš i co odesíláš.")
+                .setPositiveButton("Otevřít přes HTTP", (d, w) -> {
+                    httpAllowed.add(host);
+                    load(tab, http.toString());
+                })
+                .setNegativeButton("Zpět", (d, w) -> {
+                    if (tab.canBack && tab.session != null) tab.session.goBack();
+                })
+                .show();
+    }
+
+    // ------------------------------------------------------------------ dotyky: obnovit tažením dolů, tah od okraje
+
+    private float pullStartY = -1;
+    private View pullIcon;
+    /** Stav pro aktuální dotyk: 0 = zjišťuje se, 1 = smí se táhnout, -1 = ne (stránka není nahoře). */
+    private int pullAllowed;
+
+    private float edgeX = -1;
+    private int edgeSide;      // -1 levý okraj (zpět), 1 pravý (vpřed)
+    private TextView edgeArrow;
+
+    /** Tah od okraje displeje: zleva zpět, zprava vpřed v historii stránky. */
+    private void onEdgeTouch(MotionEvent ev) {
+        int width = view.getWidth();
+        Tab t = current;
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                edgeX = -1;
+                if (!Prefs.edgeSwipe(this)) return;
+                if (ev.getX() < dp(22) && !gestureNav()) {
+                    edgeX = ev.getX();
+                    edgeSide = -1;
+                } else if (ev.getX() > width - dp(22)) {
+                    edgeX = ev.getX();
+                    edgeSide = 1;
+                }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (edgeX < 0) return;
+                float dx = (ev.getX() - edgeX) * -edgeSide;
+                showEdge(dx < 0 ? 0 : dx);
+                break;
+            case MotionEvent.ACTION_UP: {
+                if (edgeX < 0) return;
+                float d = (ev.getX() - edgeX) * -edgeSide;
+                if (d > width * 0.25f && t != null && t.session != null) {
+                    if (edgeSide < 0 && t.canBack) t.session.goBack();
+                    else if (edgeSide > 0 && t.canForward) t.session.goForward();
+                }
+                edgeX = -1;
+                showEdge(0);
+                break;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                edgeX = -1;
+                showEdge(0);
+                break;
+        }
+    }
+
+    private void showEdge(float d) {
+        if (edgeArrow == null) {
+            edgeArrow = Ui.text(this, "", 22, Ui.TEXT);
+            edgeArrow.setGravity(Gravity.CENTER);
+            edgeArrow.setBackground(Ui.round(0xE01E2026, dp(24)));
+            edgeArrow.setElevation(dp(6));
+            webHolder.addView(edgeArrow, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER_VERTICAL));
+        }
+        if (d < dp(12)) {
+            edgeArrow.setVisibility(View.GONE);
+            return;
+        }
+        boolean can = current != null && (edgeSide < 0 ? current.canBack : current.canForward);
+        edgeArrow.setText(edgeSide < 0 ? "‹" : "›");
+        edgeArrow.setTextColor(can ? Ui.ACCENT_LIGHT : Ui.TEXT_DIM);
+        edgeArrow.setVisibility(View.VISIBLE);
+        float shift = Math.min(d * 0.4f, dp(56));
+        edgeArrow.setTranslationX(edgeSide < 0 ? shift - dp(48) : webHolder.getWidth() - shift);
+        edgeArrow.setAlpha(Math.min(1f, d / (view.getWidth() * 0.25f)));
+        edgeArrow.setScaleX(d > view.getWidth() * 0.25f ? 1.15f : 1f);
+        edgeArrow.setScaleY(edgeArrow.getScaleX());
+    }
+
+    /** Navigace gesty – levý okraj patří systémovému „zpět“ (to v prohlížeči stejně vrací stránku). */
+    private boolean gestureNav() {
+        try {
+            return android.provider.Settings.Secure.getInt(getContentResolver(), "navigation_mode", 0) == 2;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void edgeExclusion(View w) {
+        if (Build.VERSION.SDK_INT < 29 || !Prefs.edgeSwipe(this) || !gestureNav()) return;
+        // pravý okraj (vpřed) vyjmout ze systémového gesta „zpět“ – max. 200 dp výšky uprostřed
+        int h = w.getHeight(), band = dp(200);
+        List<android.graphics.Rect> r = new ArrayList<>();
+        r.add(new android.graphics.Rect(w.getWidth() - dp(24), (h - band) / 2, w.getWidth(), (h + band) / 2));
+        w.setSystemGestureExclusionRects(r);
+    }
+
+    private void onWebTouch(MotionEvent ev) {
+        onEdgeTouch(ev);
+        if (!Prefs.pullRefresh(this) || current == null || isHome(current)) return;
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                pullStartY = -1;
+                pullAllowed = -1;
+                if (ev.getPointerCount() > 1) break;
+                pullStartY = ev.getY();
+                pullAllowed = 0;    // odpověď Gecka (je stránka nahoře?) přijde v PGeckoView
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                pullAllowed = -1;
+                showPull(0);
+                break;
+            case MotionEvent.ACTION_MOVE: {
+                if (pullStartY < 0) break;
+                float dy = ev.getY() - pullStartY;
+                if (current.scrollY > 0 || dy < -dp(8)) {
+                    // stránka se posunula nebo jde prst nahoru – tohle není obnovení
+                    pullStartY = -1;
+                    showPull(0);
+                    break;
+                }
+                showPull(pullAllowed == 1 && dy > 0 ? dy : 0);
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+                if (pullAllowed == 1 && pullIcon != null && pullIcon.getVisibility() == View.VISIBLE
+                        && pullIcon.getTranslationY() >= dp(70) - dp(44)) {
+                    if (current.session != null) current.session.reload();
+                    pullIcon.animate().rotationBy(360).setDuration(500).withEndAction(() -> showPull(0));
+                } else {
+                    showPull(0);
+                }
+                pullStartY = -1;
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                pullStartY = -1;
+                showPull(0);
+                break;
+        }
+    }
+
+    private void showPull(float dy) {
+        if (pullIcon == null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(R.drawable.ic_refresh);
+            iv.setColorFilter(Ui.ACCENT_LIGHT);
+            iv.setScaleType(ImageView.ScaleType.CENTER);
+            iv.setBackground(Ui.round(0xFF1E2026, dp(22)));
+            iv.setElevation(dp(6));
+            iv.setVisibility(View.GONE);
+            webHolder.addView(iv, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+            pullIcon = iv;
+        }
+        float t = Math.min(dy * 0.5f, dp(90));
+        if (t <= dp(4)) {
+            pullIcon.setVisibility(View.GONE);
+            pullIcon.setTranslationY(0);
+            return;
+        }
+        pullIcon.setVisibility(View.VISIBLE);
+        pullIcon.setTranslationY(t - dp(44));
+        pullIcon.setRotation(t * 3);
+        pullIcon.setAlpha(Math.min(1f, t / dp(70)));
+    }
+
+    // ------------------------------------------------------------------ mazání při ukončení
+
+    private void quitApp() {
+        boolean tabsToo = Prefs.clear(this, Prefs.CLEAR_TABS);
+        if (Prefs.clear(this, Prefs.CLEAR_HISTORY)) history.clear();
+        long flags = 0;
+        if (Prefs.clear(this, Prefs.CLEAR_COOKIES)) {
+            flags |= StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.SITE_DATA
+                    | StorageController.ClearFlags.DOM_STORAGES | StorageController.ClearFlags.AUTH_SESSIONS;
+        }
+        if (Prefs.clear(this, Prefs.CLEAR_CACHE)) {
+            flags |= StorageController.ClearFlags.NETWORK_CACHE | StorageController.ClearFlags.IMAGE_CACHE;
+        }
+        if (tabsToo) prefs.edit().remove("tabs").remove("current").apply();
+        else saveSession();
+        quitting = true;
+        if (flags != 0) {
+            runtime.getStorageController().clearData(flags).accept(v -> finishAndRemoveTask(), e -> finishAndRemoveTask());
+        } else {
+            finishAndRemoveTask();
+        }
+    }
+
+    private boolean quitting;
+
+    // ------------------------------------------------------------------ velikost písma po webech
+
+    private void askZoom() {
+        Tab t = current;
+        String host = t.pageHost;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        TextView val = Ui.text(this, "", 16, Ui.TEXT);
+        box.addView(val);
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(15);    // 50 … 200 % po 10
+        int cur = Prefs.zoomFor(this, host);
+        int[] now = {cur};
+        bar.setProgress(Math.max(0, Math.min(15, (cur - 50) / 10)));
+        bar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+        bar.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT_LIGHT));
+        val.setText("Písmo: " + cur + " %");
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar sb, int p, boolean user) {
+                int z = 50 + p * 10;
+                now[0] = z;
+                val.setText("Písmo: " + z + " %");
+                Gecko.zoom(z);
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar sb) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar sb) {
+            }
+        });
+        box.addView(bar);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(host != null ? displayUrl(host) : "Velikost písma")
+                .setView(box)
+                .setPositiveButton("Pamatovat pro web", (d, w) -> {
+                    if (!t.priv) Prefs.setZoomFor(this, host, now[0]);
+                })
+                .setNeutralButton("Výchozí", (d, w) -> {
+                    Prefs.setZoomFor(this, host, Prefs.textZoom(this));
+                    Gecko.zoom(Prefs.textZoom(this));
+                })
+                .setNegativeButton("Jen teď", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------ oprávnění webů
+
+    private static final Map<String, String> PERM_NAMES = new HashMap<>();
+
+    static {
+        PERM_NAMES.put("camera", "kameru");
+        PERM_NAMES.put("mic", "mikrofon");
+        PERM_NAMES.put("location", "polohu");
+        PERM_NAMES.put("drm", "přehrávání chráněného obsahu (DRM)");
+    }
+
+    private interface OnAllowed {
+        void done(java.util.Set<String> allowed);
+    }
+
+    private final class Perms implements GeckoSession.PermissionDelegate {
+        private final Tab tab;
+
+        Perms(Tab tab) {
+            this.tab = tab;
+        }
+
+        @Override
+        public void onAndroidPermissionsRequest(GeckoSession session, String[] permissions, Callback callback) {
+            if (permissions == null || permissions.length == 0) {
+                callback.grant();
+                return;
+            }
+            needRuntime(permissions, ok -> {
+                if (ok) callback.grant();
+                else callback.reject();
+            });
+        }
+
+        @Override
+        public GeckoResult<Integer> onContentPermissionRequest(GeckoSession session, ContentPermission perm) {
+            String host = perm.uri == null ? null : Uri.parse(perm.uri).getHost();
+            String type;
+            switch (perm.permission) {
+                case PERMISSION_GEOLOCATION:
+                    type = "location";
+                    break;
+                case PERMISSION_MEDIA_KEY_SYSTEM_ACCESS:
+                    type = "drm";
+                    break;
+                case PERMISSION_AUTOPLAY_INAUDIBLE:
+                    return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW);
+                case PERMISSION_STORAGE_ACCESS:
+                    // cookies vloženého webu (přihlašování přes cizí okno) – jen když jsou cookies třetích stran zapnuté
+                    return GeckoResult.fromValue(Prefs.thirdPartyCookies(BrowserActivity.this)
+                            ? ContentPermission.VALUE_ALLOW : ContentPermission.VALUE_DENY);
+                default:
+                    return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
+            }
+            if (host == null) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
+            GeckoResult<Integer> res = new GeckoResult<>();
+            askPermission(tab, host, new String[]{type}, allowed ->
+                    res.complete(allowed.contains(type) ? ContentPermission.VALUE_ALLOW : ContentPermission.VALUE_DENY));
+            return res;
+        }
+
+        @Override
+        public void onMediaPermissionRequest(GeckoSession session, String uri, MediaSource[] video, MediaSource[] audio, MediaCallback callback) {
+            String host = uri == null ? null : Uri.parse(uri).getHost();
+            List<String> types = new ArrayList<>();
+            if (video != null && video.length > 0) types.add("camera");
+            if (audio != null && audio.length > 0) types.add("mic");
+            if (host == null || types.isEmpty()) {
+                callback.reject();
+                return;
+            }
+            askPermission(tab, host, types.toArray(new String[0]), allowed -> {
+                MediaSource v = allowed.contains("camera") && video != null && video.length > 0 ? pickCamera(video) : null;
+                MediaSource a = allowed.contains("mic") && audio != null && audio.length > 0 ? audio[0] : null;
+                if (v == null && a == null) callback.reject();
+                else callback.grant(v, a);
+            });
+        }
+
+        private MediaSource pickCamera(MediaSource[] video) {
+            for (MediaSource m : video) if (m.name != null && m.name.toLowerCase().contains("front")) return m;
+            return video[0];
+        }
+    }
+
+    /** Zeptá se (nebo použije zapamatovanou volbu) na oprávnění pro web. */
+    private void askPermission(Tab tab, String host, String[] types, OnAllowed done) {
+        SharedPreferences sp = Prefs.perms(this);
+        java.util.Set<String> allowed = new java.util.HashSet<>();
+        List<String> ask = new ArrayList<>();
+        for (String t : types) {
+            String key = host + "|" + t;
+            if (!tab.priv && sp.contains(key)) {
+                if (sp.getBoolean(key, false)) allowed.add(t);
+            } else {
+                ask.add(t);
+            }
+        }
+        if (ask.isEmpty()) {
+            done.done(allowed);
+            return;
+        }
+        StringBuilder what = new StringBuilder();
+        for (int i = 0; i < ask.size(); i++) {
+            if (i > 0) what.append(i == ask.size() - 1 ? " a " : ", ");
+            what.append(PERM_NAMES.get(ask.get(i)));
+        }
+        android.widget.CheckBox remember = new android.widget.CheckBox(this);
+        remember.setText("Zapamatovat pro tenhle web");
+        remember.setChecked(true);
+        remember.setTextColor(Ui.TEXT);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(18), dp(4), dp(18), 0);
+        if (!tab.priv) box.addView(remember);
+        boolean[] answered = {false};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(displayUrl(host) + " chce použít " + what)
+                .setView(box)
+                .setPositiveButton("Povolit", (d, w) -> {
+                    answered[0] = true;
+                    for (String t : ask) {
+                        allowed.add(t);
+                        if (!tab.priv && remember.isChecked()) sp.edit().putBoolean(host + "|" + t, true).apply();
+                    }
+                    done.done(allowed);
+                })
+                .setNegativeButton("Zakázat", (d, w) -> {
+                    answered[0] = true;
+                    if (!tab.priv && remember.isChecked()) for (String t : ask) sp.edit().putBoolean(host + "|" + t, false).apply();
+                    done.done(allowed);
+                })
+                .setOnDismissListener(d -> {
+                    if (!answered[0]) done.done(allowed);
+                })
+                .show();
+    }
+
+    private interface OnOk {
+        void done(boolean ok);
+    }
+
+    private static final int REQ_PERM = 40;
+    private OnOk pendingPerm;
+
+    /** Systémová oprávnění Androidu (kamera, mikrofon, poloha) – zeptá se jen poprvé. */
+    private void needRuntime(String[] perms, OnOk done) {
+        List<String> missing = new ArrayList<>();
+        for (String p : perms) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) missing.add(p);
+        if (missing.isEmpty()) {
+            done.done(true);
+            return;
+        }
+        if (pendingPerm != null) pendingPerm.done(false);
+        pendingPerm = done;
+        requestPermissions(missing.toArray(new String[0]), REQ_PERM);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(req, perms, results);
+        if (req != REQ_PERM || pendingPerm == null) return;
+        boolean ok = results.length > 0;
+        for (int i = 0; i < results.length; i++) {
+            // MODIFY_AUDIO_SETTINGS je „normal“ – nevadí, když chybí v odpovědi
+            if (results[i] != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    && !android.Manifest.permission.MODIFY_AUDIO_SETTINGS.equals(perms[i])
+                    && !android.Manifest.permission.ACCESS_FINE_LOCATION.equals(perms[i])) ok = false;
+        }
+        OnOk d = pendingPerm;
+        pendingPerm = null;
+        d.done(ok);
+    }
+
+    // ------------------------------------------------------------------ rozšíření
+
+    /** Zapnutá rozšíření (bez vestavěného pomocníka) podle id. */
+    private final Map<String, WebExtension> exts = new LinkedHashMap<>();
+    /** Výchozí stav tlačítek rozšíření; stav pro panel (počítadlo uBO) je v Tab.actions. */
+    private final Map<String, WebExtension.Action> defaultActions = new HashMap<>();
+
+    private void refreshExtensions() {
+        controller.list().accept(list -> {
+            exts.clear();
+            if (list != null) {
+                for (WebExtension e : list) {
+                    if (e.isBuiltIn || !e.metaData.enabled) continue;
+                    exts.put(e.id, e);
+                    e.setActionDelegate(actionDelegate);
+                    e.setTabDelegate(tabDelegate);
+                }
+            }
+            defaultActions.keySet().retainAll(exts.keySet());
+            for (Tab t : tabs) {
+                t.actions.keySet().retainAll(exts.keySet());
+                if (t.session != null && t.session.isOpen()) attachExtensions(t.session);
+            }
+        }, e -> { });
+    }
+
+    private void attachExtensions(GeckoSession s) {
+        for (WebExtension e : exts.values()) {
+            s.getWebExtensionController().setActionDelegate(e, actionDelegate);
+            s.getWebExtensionController().setTabDelegate(e, sessionTabDelegate);
+        }
+    }
+
+    private WebExtension.Action actionFor(String id) {
+        WebExtension.Action a = current != null ? current.actions.get(id) : null;
+        WebExtension.Action d = defaultActions.get(id);
+        if (a == null) return d;
+        return d != null ? a.withDefault(d) : a;
+    }
+
+    private void clickExtension(String id) {
+        WebExtension.Action a = current != null ? current.actions.get(id) : null;
+        if (a == null) a = defaultActions.get(id);
+        if (a == null) return;
+        hideKeyboard();
+        a.click();
+    }
+
+    private final WebExtension.ActionDelegate actionDelegate = new WebExtension.ActionDelegate() {
+        @Override
+        public void onBrowserAction(WebExtension ext, GeckoSession session, WebExtension.Action action) {
+            if (session == null) {
+                defaultActions.put(ext.id, action);
+            } else {
+                Tab t = tabOf(session);
+                if (t != null) t.actions.put(ext.id, action);
+            }
+        }
+
+        @Override
+        public GeckoResult<GeckoSession> onTogglePopup(WebExtension ext, WebExtension.Action action) {
+            if (popup != null) {
+                popup.dismiss();
+                return null;
+            }
+            return openPopup();
+        }
+
+        @Override
+        public GeckoResult<GeckoSession> onOpenPopup(WebExtension ext, WebExtension.Action action) {
+            if (popup != null) popup.dismiss();
+            return openPopup();
+        }
+    };
+
+    /** Nový panel z rozšíření (nastavení uBO, záznamník požadavků …). */
+    private final WebExtension.TabDelegate tabDelegate = new WebExtension.TabDelegate() {
+        @Override
+        public GeckoResult<GeckoSession> onNewTab(WebExtension source, WebExtension.CreateTabDetails details) {
+            if (popup != null) popup.dismiss();
+            Tab t = newTab(details != null && details.url != null ? details.url : HOME, current != null && current.priv);
+            GeckoSession s = makeSession(t);
+            whenOpen(s, () -> attachExtensions(s));
+            if (details == null || !Boolean.FALSE.equals(details.active)) switchTo(t);
+            return GeckoResult.fromValue(s);
+        }
+
+        @Override
+        public void onOpenOptionsPage(WebExtension source) {
+            if (source.metaData.optionsPageUrl != null) switchTo(newTab(source.metaData.optionsPageUrl));
+        }
+    };
+
+    private final WebExtension.SessionTabDelegate sessionTabDelegate = new WebExtension.SessionTabDelegate() {
+        @Override
+        public GeckoResult<AllowOrDeny> onCloseTab(WebExtension source, GeckoSession session) {
+            Tab t = tabOf(session);
+            if (t != null) closeTab(t);
+            return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+        }
+
+        @Override
+        public GeckoResult<AllowOrDeny> onUpdateTab(WebExtension ext, GeckoSession session, WebExtension.UpdateTabDetails details) {
+            Tab t = tabOf(session);
+            if (t != null && Boolean.TRUE.equals(details.active)) switchTo(t);
+            return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+        }
+    };
+
+    /** Vyskakovací okno rozšíření jako panel zdola. */
+    private GeckoResult<GeckoSession> openPopup() {
+        GeckoSession s = new GeckoSession(new GeckoSessionSettings.Builder()
+                .usePrivateMode(current != null && current.priv).build());
+        s.setContentDelegate(new GeckoSession.ContentDelegate() {
+            @Override
+            public void onCloseRequest(GeckoSession session) {
+                if (popup != null) popup.dismiss();
+            }
+        });
+        s.setPromptDelegate(new Prompts(current));
+        s.open(runtime);
+
+        org.mozilla.geckoview.GeckoView pv = new org.mozilla.geckoview.GeckoView(this);
+        pv.setSession(s);
+
+        android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        d.setContentView(pv);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xFF1C1B1F);
+            bg.setCornerRadii(new float[]{dp(20), dp(20), dp(20), dp(20), 0, 0, 0, 0});
+            w.setBackgroundDrawable(bg);
+            w.setGravity(Gravity.BOTTOM);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (int) (getResources().getDisplayMetrics().heightPixels * 0.75f));
+        }
+        d.setOnDismissListener(x -> {
+            pv.releaseSession();
+            s.close();
+            if (popup == d) popup = null;
+        });
+        popup = d;
+        d.show();
+        return GeckoResult.fromValue(s);
+    }
+
+    // ------------------------------------------------------------------ obraz v obraze
+
+    private android.util.Rational pipRatio = new android.util.Rational(16, 9);
+
+    private boolean canPip() {
+        return getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    private android.app.PictureInPictureParams pipParams(boolean auto) {
+        android.util.Rational r = pipRatio;
+        double v = r.doubleValue();
+        if (v > 2.39) r = new android.util.Rational(239, 100);
+        if (v < 1 / 2.39) r = new android.util.Rational(100, 239);
+        android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder().setAspectRatio(r);
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(auto).setSeamlessResizeEnabled(true);
+        return b.build();
+    }
+
+    /** Na Androidu 12+ přejde video na celé obrazovce do okénka samo, když odejdeš z aplikace. */
+    private void updatePipParams(boolean fullscreenVideo) {
+        if (!canPip()) return;
+        try {
+            setPictureInPictureParams(pipParams(fullscreenVideo));
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (fullScreen && Build.VERSION.SDK_INT < 31 && canPip()) enterPip();
+    }
+
+    private void enterPip() {
+        try {
+            enterPictureInPictureMode(pipParams(fullScreen));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Obraz v obraze ručně: video na celou obrazovku stránky a do okénka. {@code marked} = video vybrané podržením. */
+    private void startPip(boolean marked) {
+        if (!canPip()) {
+            Toast.makeText(this, "Telefon obraz v obraze neumí", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        JSONObject msg = new JSONObject();
+        try {
+            msg.put("cmd", "pip");
+            msg.put("marked", marked);
+        } catch (Exception ignored) {
+        }
+        helper.request(msg, r -> {
+            JSONObject o = r instanceof JSONObject ? (JSONObject) r : null;
+            if (o == null || !o.optBoolean("found")) {
+                Toast.makeText(this, helperError("Na stránce není video"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            int w = o.optInt("w"), h = o.optInt("h");
+            if (w > 0 && h > 0) pipRatio = new android.util.Rational(w, h);
+            if (fullScreen) {
+                enterPip();
+                return;
+            }
+            pipPending = true;
+            // kdyby stránka celou obrazovku nepovolila, okénko i tak
+            main.postDelayed(() -> {
+                if (pipPending) {
+                    pipPending = false;
+                    enterPip();
+                }
+            }, 1200);
+        });
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration cfg) {
+        super.onPictureInPictureModeChanged(inPip, cfg);
+        if (!inPip && !hasWindowFocus() && current != null && current.media != null) {
+            // okénko zavřené – video zastavit
+            current.media.pause();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void setSystemBarsHidden(boolean hide) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c == null) return;
+            if (hide) {
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                c.hide(WindowInsets.Type.systemBars());
+            } else {
+                c.show(WindowInsets.Type.systemBars());
+            }
+        } else {
+            frame.setSystemUiVisibility(hide
+                    ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    : 0);
+        }
+    }
+
+    // ------------------------------------------------------------------ výsledky z jiných obrazovek
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_FILE) {
+            GeckoSession.PromptDelegate.FilePrompt p = filePrompt;
+            GeckoResult<GeckoSession.PromptDelegate.PromptResponse> r = fileResult;
+            filePrompt = null;
+            fileResult = null;
+            if (p == null || r == null) return;
+            if (res != RESULT_OK || data == null) {
+                r.complete(p.dismiss());
+                return;
+            }
+            List<Uri> uris = new ArrayList<>();
+            if (data.getClipData() != null) {
+                for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            if (uris.isEmpty()) r.complete(p.dismiss());
+            else if (uris.size() == 1) r.complete(p.confirm(this, uris.get(0)));
+            else r.complete(p.confirm(this, uris.toArray(new Uri[0])));
+        } else if (req == REQ_READER && res == RESULT_OK && data != null) {
+            String url = data.getStringExtra(ReaderActivity.EXTRA_URL);
+            if (url != null) load(current, url);
+        } else if ((req == REQ_HISTORY || req == REQ_BOOKMARKS) && res == RESULT_OK && data != null) {
+            String url = data.getStringExtra(HistoryActivity.EXTRA_URL);
+            if (url == null) return;
+            if (data.getBooleanExtra(HistoryActivity.EXTRA_NEW_TAB, false)) {
+                switchTo(newTab(url));
+            } else {
+                load(current, url);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ životní cyklus a uložení panelů
+
+    private boolean isResumed;
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        isResumed = false;
+        saveSession();
+        Tab t = current;
+        if (t == null || t.session == null || quitting) return;
+        if (isInPictureInPictureMode()) return;    // video běží v okénku
+        if (t.playing && t.media != null && Prefs.bgAudio(this)) {
+            // zvuk na pozadí: panel zůstane aktivní, oznámení s Pozastavit
+            MediaSession ms = t.media;
+            MediaService.onPause = () -> main.post(ms::pause);
+            MediaService.start(this, t.mediaTitle != null && !t.mediaTitle.isEmpty() ? t.mediaTitle : t.title);
+            return;
+        }
+        if (t.playing && t.media != null) t.media.pause();
+        if (t.session.isOpen()) t.session.setActive(false);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        isResumed = true;
+        MediaService.stop(this);
+        Addons.setTop(this);
+        if (current != null && current.session != null && current.session.isOpen()) current.session.setActive(true);
+        loadPrefs();                         // po návratu z Nastavení
+        updateHome();                        // po návratu z Oblíbených
+        refreshExtensions();                 // po návratu z Rozšíření
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (popup != null) popup.dismiss();
+        view.releaseSession();
+        for (Tab t : tabs) if (t.session != null) t.session.close();
+        tabs.clear();
+        super.onDestroy();
+    }
+
+    private void saveSession() {
+        StringBuilder sb = new StringBuilder();
+        int cur = 0;
+        int n = 0;
+        for (Tab t : tabs) {
+            if (t.priv) continue;
+            String u = t.url();
+            if (u == null || u.isEmpty() || u.startsWith("data:")) u = HOME;
+            if (t == current) cur = n;
+            if (n++ > 0) sb.append('\n');
+            sb.append(u);
+        }
+        prefs.edit().putString("tabs", sb.toString()).putInt("current", cur).apply();
+    }
+
+    private void restoreSession() {
+        String saved = prefs.getString("tabs", "");
+        if (saved.isEmpty()) return;
+        String[] urls = saved.split("\n");
+        int cur = prefs.getInt("current", 0);
+        Tab sel = null;
+        for (int i = 0; i < urls.length; i++) {
+            Tab t = newTab(urls[i]);     // session (a načtení) až při zobrazení
+            if (i == cur) sel = t;
+        }
+        if (sel == null && !tabs.isEmpty()) sel = tabs.get(tabs.size() - 1);
+        if (sel != null) switchTo(sel);
+    }
+
+    private int dp(float v) {
+        return Ui.dp(this, v);
+    }
+}

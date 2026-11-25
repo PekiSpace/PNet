@@ -3,13 +3,13 @@ plugins {
 }
 
 /** Pokusná verze PBrowseru nad GeckoView (jádro Firefoxu) s přibaleným uBlock Origin. */
-val appVersionCode = 2
-val appVersionName = "0.2"
+val appVersionCode = 3
+val appVersionName = "0.3"
 
 the<BasePluginExtension>().archivesName.set("PBrowserGecko-$appVersionName")
 
 android {
-    namespace = "cz.peki.web.gecko"
+    namespace = "cz.peki.web"
     // GeckoView 161 vyžaduje API 37.2
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
