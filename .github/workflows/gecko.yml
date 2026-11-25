@@ -34,6 +34,7 @@ jobs:
           AAPT2=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt2
           for APK in gecko/build/outputs/apk/release/*.apk; do
             echo "== $APK ($(du -h "$APK" | cut -f1))"
+            unzip -lv "$APK" | sort -k3 -n -r | head -12
             "$AAPT2" dump permissions "$APK" | tee perms.txt
             EXTRA=$(grep -oP "uses-permission: name='\K[^']+" perms.txt | grep -vxF -f gecko/allowed-permissions.txt || true)
             if [ -n "$EXTRA" ]; then
