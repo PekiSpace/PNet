@@ -22,6 +22,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -99,6 +100,14 @@ public class BrowserActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
     private ValueCallback<Uri[]> fileCallback;
+
+    // skrývání lišty při rolování
+    private boolean barHidden;
+    private int scrollAcc;
+
+    // tah po adresním řádku = přepnutí panelu
+    private float swipeDownX, swipeDownY;
+    private boolean swiping;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -192,6 +201,7 @@ public class BrowserActivity extends Activity {
                 if (urlField.hasFocus()) showSuggestions(s.toString().trim());
             }
         });
+        urlField.setOnTouchListener(this::onUrlTouch);
         toolbar.addView(urlField, new LinearLayout.LayoutParams(0, -2, 1f));
 
         tabsButton = Ui.text(this, "1", 13, Ui.TEXT);
@@ -288,6 +298,9 @@ public class BrowserActivity extends Activity {
         w.setWebViewClient(new Client(t));
         w.setWebChromeClient(new Chrome(t));
         w.setDownloadListener((dlUrl, ua, disposition, mime, length) -> download(dlUrl, ua, disposition, mime));
+        w.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+            if (t == current) onPageScroll(y, y - oy);
+        });
         w.setFindListener((active, count, done) -> {
             if (t == current) findCount.setText(count == 0 ? "0/0" : (active + 1) + "/" + count);
         });
@@ -315,6 +328,7 @@ public class BrowserActivity extends Activity {
         progress.setVisibility(p < 100 && !isHome(t) ? View.VISIBLE : View.GONE);
         progress.setProgress(p);
         closeFind();
+        showBar();
         showUrl();
     }
 
@@ -511,6 +525,98 @@ public class BrowserActivity extends Activity {
         suggestBox.setVisibility(View.GONE);
     }
 
+    // ------------------------------------------------------------------ lišta: skrývání a přepínání panelů
+
+    /** Rolování dolů lištu schová, nahoru (nebo návrat na začátek stránky) ji vrátí. */
+    private void onPageScroll(int y, int dy) {
+        if (urlField.hasFocus() || findBar.getVisibility() == View.VISIBLE || swiping) return;
+        if (y <= 0) {
+            scrollAcc = 0;
+            showBar();
+            return;
+        }
+        if (dy == 0) return;
+        if ((dy > 0) != (scrollAcc > 0)) scrollAcc = 0;
+        scrollAcc += dy;
+        if (scrollAcc > dp(24)) hideBar();
+        else if (scrollAcc < -dp(24)) showBar();
+    }
+
+    private void hideBar() {
+        if (barHidden) return;
+        barHidden = true;
+        toolbar.animate().cancel();
+        toolbar.animate().translationY(toolbar.getHeight()).setDuration(160).withEndAction(() -> {
+            // až po animaci, ať se stránka nepřeskládává při každém pixelu
+            if (barHidden) toolbar.setVisibility(View.GONE);
+        });
+    }
+
+    private void showBar() {
+        if (!barHidden) return;
+        barHidden = false;
+        toolbar.animate().cancel();
+        if (findBar.getVisibility() == View.VISIBLE) return;
+        toolbar.setVisibility(View.VISIBLE);
+        toolbar.setTranslationY(toolbar.getHeight() > 0 ? toolbar.getHeight() : dp(56));
+        toolbar.animate().translationY(0).setDuration(160).withEndAction(null);
+    }
+
+    /**
+     * Vodorovný tah po adresním řádku přepne panel (doleva = další, doprava = předchozí), jako ve Waterfoxu.
+     * Klepnutí funguje dál normálně – do pole se jen píše.
+     */
+    private boolean onUrlTouch(View v, MotionEvent ev) {
+        if (urlField.hasFocus()) return false;
+        float x = ev.getRawX();
+        float y = ev.getRawY();
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                swipeDownX = x;
+                swipeDownY = y;
+                swiping = false;
+                return false;
+            case MotionEvent.ACTION_MOVE: {
+                float dx = x - swipeDownX;
+                if (!swiping) {
+                    if (tabs.size() < 2 || Math.abs(dx) < dp(16) || Math.abs(dx) < 2 * Math.abs(y - swipeDownY)) return false;
+                    swiping = true;
+                    urlField.cancelLongPress();
+                    MotionEvent cancel = MotionEvent.obtain(ev);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    urlField.onTouchEvent(cancel);
+                    cancel.recycle();
+                }
+                int i = tabs.indexOf(current);
+                boolean edge = (dx < 0 && i >= tabs.size() - 1) || (dx > 0 && i <= 0);
+                urlField.setTranslationX(edge ? dx / 4 : dx);   // na kraji seznamu jen „pruží“
+                urlField.setAlpha(1f - Math.min(0.6f, Math.abs(dx) / urlField.getWidth()));
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                if (!swiping) return false;
+                swiping = false;
+                float dx = x - swipeDownX;
+                int i = tabs.indexOf(current) + (dx < 0 ? 1 : -1);
+                int w = urlField.getWidth();
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(dx) > w / 4f && i >= 0 && i < tabs.size()) {
+                    Tab target = tabs.get(i);
+                    float out = dx < 0 ? -w : w;
+                    urlField.animate().translationX(out).alpha(0f).setDuration(120).withEndAction(() -> {
+                        switchTo(target);
+                        urlField.setTranslationX(-out);
+                        urlField.animate().translationX(0).alpha(1f).setDuration(160).withEndAction(null);
+                    });
+                } else {
+                    urlField.animate().translationX(0).alpha(1f).setDuration(160).withEndAction(null);
+                }
+                return true;
+            }
+        }
+        return swiping;
+    }
+
     // ------------------------------------------------------------------ menu
 
     private void showMenu(View anchor) {
@@ -590,7 +696,8 @@ public class BrowserActivity extends Activity {
         if (findBar.getVisibility() != View.VISIBLE) return;
         if (current != null) current.web.clearMatches();
         findBar.setVisibility(View.GONE);
-        toolbar.setVisibility(View.VISIBLE);
+        barHidden = true;
+        showBar();
         hideKeyboard();
     }
 
@@ -684,6 +791,7 @@ public class BrowserActivity extends Activity {
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             if (tab == current) {
                 progress.setVisibility(HOME.equals(url) ? View.GONE : View.VISIBLE);
+                showBar();
                 showUrl();
             }
         }

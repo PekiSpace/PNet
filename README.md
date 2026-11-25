@@ -2,7 +2,7 @@
 
 Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložením se drží Waterfoxu pro Android.
 
-- adresní řádek dole; při psaní napovídá z historie, text bez tečky jde do vyhledávání (DuckDuckGo)
+- adresní řádek dole, při rolování dolů se schová a nahoru se vrátí; tahem do strany po něm přepínáš panely; při psaní napovídá z historie, text bez tečky jde do vyhledávání (DuckDuckGo)
 - panely: počítadlo vedle adresy, přehled se zavíráním, odkazy s `target=_blank` otevírají nový panel (Zpět ho zavře)
 - vyskakovací okna bez kliknutí se blokují
 - historie (hledání, mazání po jedné i celá), otevřené panely se pamatují a načítají se až při zobrazení
