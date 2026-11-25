@@ -82,6 +82,8 @@ public class BrowserActivity extends Activity {
         final AtomicInteger blocked = new AtomicInteger();
         ScriptHandler docScript;    // skripty a styly vkládané na začátek dokumentu
         int extVersion = -1;
+        ScriptHandler filterScript; // skrývání prvků a skriptlety uBO
+        int filterVersion = -1;
 
         String url() {
             return pending != null ? pending : web.getUrl();
@@ -129,6 +131,9 @@ public class BrowserActivity extends Activity {
         history = HistoryDb.get(this);
         filters = Filters.get(this);
         filters.updateIfOld();
+        filters.setOnChanged(() -> {
+            for (Tab t : tabs) syncScripts(t);
+        });
         extensions = Extensions.get(this);
         extensions.updateIfOld();
         initUserAgents();
@@ -321,6 +326,7 @@ public class BrowserActivity extends Activity {
                         if (message.getData() != null) extensions.gmRequest(message.getData(), reply::postMessage);
                     });
         }
+        w.addJavascriptInterface(filters.bridge, "PekiCos");
         syncScripts(t);
         w.setDownloadListener((dlUrl, ua, disposition, mime, length) -> download(dlUrl, ua, disposition, mime));
         w.setOnScrollChangeListener((v, x, y, ox, oy) -> {
@@ -491,7 +497,17 @@ public class BrowserActivity extends Activity {
 
     /** Zaregistruje v panelu aktuální sadu skriptů a stylů (spustí se od dalšího načtení stránky). */
     private void syncScripts(Tab t) {
-        if (!DOC_START || t.extVersion == extensions.version()) return;
+        if (!DOC_START) return;
+        if (t.filterVersion != filters.version()) {
+            if (t.filterScript != null) {
+                t.filterScript.remove();
+                t.filterScript = null;
+            }
+            String fjs = filters.documentStartScript();
+            if (fjs != null) t.filterScript = WebViewCompat.addDocumentStartJavaScript(t.web, fjs, java.util.Collections.singleton("*"));
+            t.filterVersion = filters.version();
+        }
+        if (t.extVersion == extensions.version()) return;
         if (t.docScript != null) {
             t.docScript.remove();
             t.docScript = null;
@@ -504,6 +520,10 @@ public class BrowserActivity extends Activity {
     /** Náhradní cesta pro starší WebView: vloží skripty a styly po zobrazení / načtení stránky. */
     private void inject(WebView view, String url, boolean early) {
         if (DOC_START) return;   // o vše se stará skript registrovaný v syncScripts()
+        if (early) {
+            String fjs = filters.documentStartScript();
+            if (fjs != null) view.evaluateJavascript(fjs, null);
+        }
         String js = extensions.scriptsFor(url, early);
         if (js != null) view.evaluateJavascript(js, null);
     }
@@ -884,9 +904,17 @@ public class BrowserActivity extends Activity {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             if (req.isForMainFrame()) return null;
-            if (!filters.blocks(req.getUrl().getHost(), tab.pageHost)) return null;
+            Uri u = req.getUrl();
+            String scheme = u.getScheme();
+            if (!"http".equals(scheme) && !"https".equals(scheme) && !"ws".equals(scheme) && !"wss".equals(scheme)) return null;
+            FilterEngine.Verdict v = filters.match(u.toString(), u.getHost(), tab.pageHost, requestType(req), req.getMethod());
+            if (!v.block) return null;
             tab.blocked.incrementAndGet();
-            return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+            byte[] body = v.redirect != null ? filters.redirect(v.redirect) : null;
+            String mime = body != null ? Scriptlets.mimeFor(v.redirect) : "text/plain";
+            WebResourceResponse r = new WebResourceResponse(mime, "utf-8", new ByteArrayInputStream(body != null ? body : new byte[0]));
+            if (body == null) r.setStatusCodeAndReasonPhrase(204, "No Content");
+            return r;
         }
 
         @Override
@@ -912,6 +940,67 @@ public class BrowserActivity extends Activity {
             }
             if (tab == current) showUrl();
         }
+    }
+
+    /** Typ zdroje pro pravidla $script, $image … – podle hlaviček a přípony. */
+    private static int requestType(WebResourceRequest req) {
+        java.util.Map<String, String> h = req.getRequestHeaders();
+        String dest = null, accept = null;
+        if (h != null) {
+            for (java.util.Map.Entry<String, String> e : h.entrySet()) {
+                if (e.getKey() == null) continue;
+                if (e.getKey().equalsIgnoreCase("Sec-Fetch-Dest")) dest = e.getValue();
+                else if (e.getKey().equalsIgnoreCase("Accept")) accept = e.getValue();
+            }
+        }
+        if (dest != null) {
+            switch (dest) {
+                case "script":
+                case "worker":
+                case "sharedworker":
+                case "serviceworker":
+                    return FilterEngine.SCRIPT;
+                case "image":
+                    return FilterEngine.IMAGE;
+                case "style":
+                    return FilterEngine.STYLESHEET;
+                case "font":
+                    return FilterEngine.FONT;
+                case "iframe":
+                case "frame":
+                    return FilterEngine.SUBDOCUMENT;
+                case "audio":
+                case "video":
+                case "track":
+                    return FilterEngine.MEDIA;
+                case "object":
+                case "embed":
+                    return FilterEngine.OBJECT;
+                case "empty":
+                    return FilterEngine.XHR | FilterEngine.PING | FilterEngine.WEBSOCKET | FilterEngine.OTHER;
+            }
+        }
+        String path = req.getUrl().getPath();
+        path = path == null ? "" : path.toLowerCase(java.util.Locale.ROOT);
+        String scheme = req.getUrl().getScheme();
+        if ("ws".equals(scheme) || "wss".equals(scheme)) return FilterEngine.WEBSOCKET;
+        if (path.endsWith(".js") || path.endsWith(".mjs")) return FilterEngine.SCRIPT;
+        if (path.endsWith(".css")) return FilterEngine.STYLESHEET;
+        if (path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".gif")
+                || path.endsWith(".webp") || path.endsWith(".svg") || path.endsWith(".ico") || path.endsWith(".avif")) {
+            return FilterEngine.IMAGE;
+        }
+        if (path.endsWith(".woff") || path.endsWith(".woff2") || path.endsWith(".ttf") || path.endsWith(".otf")) return FilterEngine.FONT;
+        if (path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mp3") || path.endsWith(".m3u8")
+                || path.endsWith(".ts") || path.endsWith(".m4s")) {
+            return FilterEngine.MEDIA;
+        }
+        if (accept != null) {
+            if (accept.startsWith("text/css")) return FilterEngine.STYLESHEET;
+            if (accept.startsWith("image/")) return FilterEngine.IMAGE;
+            if (accept.startsWith("text/html")) return FilterEngine.SUBDOCUMENT;
+        }
+        return FilterEngine.UNKNOWN;
     }
 
     private void openIntentUri(WebView view, String s) {

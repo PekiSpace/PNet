@@ -67,7 +67,7 @@ public class FiltersActivity extends Activity {
         TextView info = Ui.text(this, filters.isBusy() ? "Stahuji seznamy…" : "Pravidel v paměti: " + filters.ruleCount(), 13, Ui.TEXT_DIM);
         info.setPadding(0, dp(6), 0, 0);
         main.addView(info);
-        TextView note = Ui.text(this, "Zatím se uplatňují pravidla na celé domény. Seznamy z adres se aktualizují samy každé 4 dny.", 12, Ui.TEXT_DIM);
+        TextView note = Ui.text(this, "Jádro rozumí syntaxi uBlock Origin: síťová pravidla, skrývání prvků a skriptlety. Seznamy z adres se aktualizují samy každé 4 dny.", 12, Ui.TEXT_DIM);
         note.setPadding(0, dp(6), 0, 0);
         main.addView(note);
 
@@ -90,7 +90,7 @@ public class FiltersActivity extends Activity {
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
             texts.addView(Ui.line(this, l.name, 15, Ui.TEXT));
-            String sub = (l.url != null ? BrowserActivity.displayUrl(l.url) : "ze souboru");
+            String sub = (l.url != null ? BrowserActivity.displayUrl(l.url) : "ze souboru") + (l.trusted ? " · důvěryhodný" : "");
             texts.addView(Ui.line(this, sub, 12, Ui.ACCENT));
             String stat;
             if (l.error != null) stat = l.error;

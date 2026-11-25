@@ -5,7 +5,7 @@ Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložení
 - adresní řádek dole, při rolování dolů se schová a nahoru se vrátí; tahem do strany po něm přepínáš panely; při psaní napovídá z historie, text bez tečky jde do vyhledávání (DuckDuckGo)
 - panely: počítadlo vedle adresy, přehled se zavíráním, odkazy s `target=_blank` otevírají nový panel (Zpět ho zavře)
 - vyskakovací okna bez kliknutí se blokují
-- blokování reklam a sledování: EasyList, EasyPrivacy a EasyList Czech and Slovak si aplikace stahuje sama (aktualizace po 4 dnech), další seznamy z adresy nebo ze souboru (Adblock formát i hosts); v menu vypnutí pro konkrétní web. Zatím pravidla na celé domény
+- blokování reklam a sledování s jádrem kompatibilním s uBlock Origin: síťová pravidla (cesty, `domain=`, `3p`, typy zdrojů, `important`, `redirect`, `badfilter` …), skrývání prvků (`##`, `#@#`, `:style()`), skriptlety (`##+js(…)`) a podmínky `!#if` / `!#include`. Výchozí seznamy uBlock filters, Badware, Privacy, Unbreak, Quick fixes, EasyList, EasyPrivacy a EasyList Czech and Slovak si aplikace stahuje sama (aktualizace po 4 dnech); další seznamy z adresy nebo ze souboru (Adblock i hosts). V menu vypnutí pro konkrétní web
 - rozšíření: uživatelské skripty (.user.js, Greasemonkey/Tampermonkey) a styly (.user.css, Stylus/UserStyles.world) – instalace klepnutím na odkaz nebo ze souboru, @require knihovny, samočinné aktualizace jednou denně, základní GM_* API. @run-at se dodržuje včetně document-start, GM_xmlhttpRequest jde přes aplikaci (bez omezení CORS); styly s preprocesorem Stylus/Less zatím nejdou
 - historie (hledání, mazání po jedné i celá), otevřené panely se pamatují a načítají se až při zobrazení
 - menu: vpřed, obnovit, nový panel, historie, najít na stránce, verze pro počítač, sdílet, otevřít v jiné aplikaci, zavřít panel
@@ -16,3 +16,7 @@ Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložení
 Soukromí: jediné oprávnění je INTERNET – pro stránky, které otevřeš, a stahování seznamů filtrů a rozšíření z adres, které sám přidáš. Žádná telemetrie, WebView má vypnuté odesílání statistik i Safe Browsing, cookies třetích stran jsou blokované, kamera / mikrofon / poloha se webům nepovolují. Historie je jen v telefonu.
 
 APK se sestaví po každém pushi do `main` a objeví se v Releases.
+
+## Licence
+
+PekiWeb je pod licencí GNU GPL v3 (soubor `LICENSE`), protože obsahuje skriptlety a náhradní zdroje z [uBlock Origin](https://github.com/gorhill/uBlock) (© Raymond Hill a přispěvatelé, GPLv3) – složka `app/src/main/assets/ubo`. Aktualizuje je jednou týdně workflow `ubo-scriptlets.yml` pomocí `tools/build-scriptlets.mjs`.
