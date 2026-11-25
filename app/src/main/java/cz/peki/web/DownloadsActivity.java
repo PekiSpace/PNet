@@ -28,7 +28,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Stahování z PekiWebu (přes systémového správce stahování). */
+/** Stahování z PBrowseru (přes systémového správce stahování). */
 public class DownloadsActivity extends Activity {
 
     // ------------------------------------------------------------------ seznam ID stažených souborů

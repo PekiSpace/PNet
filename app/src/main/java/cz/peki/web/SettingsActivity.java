@@ -118,7 +118,7 @@ public class SettingsActivity extends Activity {
                 () -> startActivity(new Intent(this, DownloadsActivity.class)));
 
         LinearLayout c = card("Výchozí prohlížeč");
-        note(c, "Odkazy z jiných aplikací se pak otevřou v PekiWebu.");
+        note(c, "Odkazy z jiných aplikací se pak otevřou v PBrowseru.");
         button(c, "Nastavit jako výchozí", true, this::askDefaultBrowser);
 
         footer();
@@ -136,7 +136,7 @@ public class SettingsActivity extends Activity {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(dp(14), 0, 0, 0);
-        TextView title = Ui.text(this, "PekiWeb", 28, Ui.TEXT);
+        TextView title = Ui.text(this, "PBrowser", 28, Ui.TEXT);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         texts.addView(title);
         texts.addView(Ui.text(this, "Prohlížeč bez sledování · nic neposílá z telefonu", 13, Ui.TEXT_DIM));
@@ -187,7 +187,7 @@ public class SettingsActivity extends Activity {
             version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
-        TextView t = Ui.text(this, "PekiWeb " + version + "\n© 2026\n@pekispace", 13, Ui.TEXT_DIM);
+        TextView t = Ui.text(this, "PBrowser " + version + "\n© 2026\n@pekispace", 13, Ui.TEXT_DIM);
         t.setGravity(Gravity.CENTER);
         t.setLayoutParams(params(32));
         root.addView(t);
@@ -321,7 +321,7 @@ public class SettingsActivity extends Activity {
             RoleManager rm = getSystemService(RoleManager.class);
             if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_BROWSER)) {
                 if (rm.isRoleHeld(RoleManager.ROLE_BROWSER)) {
-                    toast("PekiWeb už je výchozí prohlížeč");
+                    toast("PBrowser už je výchozí prohlížeč");
                     return;
                 }
                 startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_BROWSER), 1);

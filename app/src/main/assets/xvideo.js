@@ -1,4 +1,4 @@
-// PekiWeb – sběr videí na X/Twitteru: z odpovědí API (GraphQL) si poznamená MP4 v nejvyšší kvalitě,
+// PBrowser – sběr videí na X/Twitteru: z odpovědí API (GraphQL) si poznamená MP4 v nejvyšší kvalitě,
 // aby šly stáhnout z menu (Stáhnout video). Nic se nikam neposílá, jen se drží v paměti stránky.
 (function () {
   if (window.__pekiX) return;

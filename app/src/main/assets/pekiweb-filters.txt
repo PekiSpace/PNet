@@ -1,5 +1,5 @@
-! Title: PekiWeb – vestavěné opravy
-! Pravidla, která v seznamech chybí nebo potřebují úpravu pro PekiWeb.
+! Title: PBrowser – vestavěné opravy
+! Pravidla, která v seznamech chybí nebo potřebují úpravu pro PBrowser.
 !
 ! X / Twitter: sponzorované příspěvky („Reklama“) – vyhodí se přímo z dat timeline
 ! (domovská, vlákno, hledání, profil; i položky uvnitř modulů).

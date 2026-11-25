@@ -366,7 +366,7 @@ final class Filters {
     /** Znovu sestaví jádro ze všech zapnutých seznamů. */
     private void rebuild() {
         FilterEngine e = new FilterEngine();
-        // vestavěné opravy PekiWebu (assets/pekiweb-filters.txt) – vždy zapnuté
+        // vestavěné opravy PBrowseru (assets/pekiweb-filters.txt) – vždy zapnuté
         try (InputStreamReader in = new InputStreamReader(ctx.getAssets().open("pekiweb-filters.txt"), StandardCharsets.UTF_8)) {
             e.add(in, true);
         } catch (IOException ignored) {

@@ -1,4 +1,4 @@
-# PekiWeb
+# PBrowser
 
 Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložením se drží Waterfoxu pro Android.
 
@@ -11,7 +11,7 @@ Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložení
 - vestavěné opravy (`assets/pekiweb-filters.txt`): mj. sponzorované příspěvky na X
 - vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování)
 - oblíbené se složkami (hvězdička v menu), úpravy, přesuny, pořadí; import a export HTML (Firefox, Waterfox, Chrome, Brave …)
-- úvodní stránka nového panelu: dlaždice oblíbených a nejnavštěvovanějších webů s ikonami (ukládají se při návštěvě)
+- úvodní stránka nového panelu: dlaždice ze složky Rychlý přístup (hvězdička v menu přidává sem) s ikonami webů (ukládají se při návštěvě)
 - historie (hledání, mazání po jedné i celá), otevřené panely se pamatují a načítají se až při zobrazení
 - menu: vpřed, obnovit, nový panel, historie, najít na stránce, verze pro počítač, sdílet, otevřít v jiné aplikaci, zavřít panel
 - stahování přes systémového správce do složky Stažené, přehled stažených souborů; stahování videí z X/Twitteru (MP4 v nejvyšší kvalitě z dat timeline) i z prvků video na jiných webech
@@ -25,4 +25,4 @@ APK se sestaví po každém pushi do `main` a objeví se v Releases.
 
 ## Licence
 
-PekiWeb je pod licencí GNU GPL v3 (soubor `LICENSE`), protože obsahuje skriptlety a náhradní zdroje z [uBlock Origin](https://github.com/gorhill/uBlock) (© Raymond Hill a přispěvatelé, GPLv3) – složka `app/src/main/assets/ubo`. Aktualizuje je jednou týdně workflow `ubo-scriptlets.yml` pomocí `tools/build-scriptlets.mjs`.
+PBrowser je pod licencí GNU GPL v3 (soubor `LICENSE`), protože obsahuje skriptlety a náhradní zdroje z [uBlock Origin](https://github.com/gorhill/uBlock) (© Raymond Hill a přispěvatelé, GPLv3) – složka `app/src/main/assets/ubo`. Aktualizuje je jednou týdně workflow `ubo-scriptlets.yml` pomocí `tools/build-scriptlets.mjs`.

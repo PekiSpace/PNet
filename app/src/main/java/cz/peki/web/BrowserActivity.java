@@ -172,11 +172,11 @@ public class BrowserActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(tv);
         new android.app.AlertDialog.Builder(this)
-                .setTitle("PekiWeb minule spadl")
+                .setTitle("PBrowser minule spadl")
                 .setView(sv)
                 .setPositiveButton("Kopírovat", (d, w) -> {
                     android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("PekiWeb pád", report));
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("PBrowser pád", report));
                     Toast.makeText(this, "Zkopírováno", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("Zavřít", null)
@@ -1083,8 +1083,8 @@ public class BrowserActivity extends Activity {
                     Toast.makeText(this, "Odebráno z oblíbených", Toast.LENGTH_SHORT).show();
                 } else if (!isHome(current)) {
                     String t = current.web.getTitle();
-                    bm.add(Bookmarks.ROOT, t == null || t.isEmpty() ? displayUrl(url) : t, url);
-                    Toast.makeText(this, "Přidáno do oblíbených", Toast.LENGTH_SHORT).show();
+                    bm.add(bm.quickAccess(), t == null || t.isEmpty() ? displayUrl(url) : t, url);
+                    Toast.makeText(this, "Přidáno do Rychlého přístupu", Toast.LENGTH_SHORT).show();
                 }
                 return true;
             }
@@ -1128,23 +1128,20 @@ public class BrowserActivity extends Activity {
         ImageView li = new ImageView(this);
         li.setImageResource(R.mipmap.ic_launcher);
         logo.addView(li, new LinearLayout.LayoutParams(dp(52), dp(52)));
-        TextView lt = Ui.text(this, "PekiWeb", 26, Ui.TEXT);
+        TextView lt = Ui.text(this, "PBrowser", 26, Ui.TEXT);
         lt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         lt.setPadding(dp(12), 0, 0, 0);
         logo.addView(lt);
         col.addView(logo);
 
         Bookmarks bm = Bookmarks.get(this);
-        List<Bookmarks.Item> favs = bm.top(16);
-        java.util.Set<String> hosts = new java.util.HashSet<>();
-        homeSection(col, "Oblíbené", v -> onMenu(20));
+        List<Bookmarks.Item> favs = bm.top(40);
+        homeSection(col, Bookmarks.QUICK, v -> onMenu(20));
         LinearLayout grid = homeGrid(col);
         for (Bookmarks.Item f : favs) {
-            String h = Uri.parse(f.url).getHost();
-            if (h != null) hosts.add(h);
             homeTile(grid, f.title, f.url, () -> new android.app.AlertDialog.Builder(this)
                     .setTitle(f.title)
-                    .setItems(new String[]{"Otevřít v novém panelu", "Odebrat z oblíbených"}, (d, w) -> {
+                    .setItems(new String[]{"Otevřít v novém panelu", "Odebrat z Rychlého přístupu"}, (d, w) -> {
                         if (w == 0) switchTo(newTab(f.url));
                         else {
                             bm.delete(f.id);
@@ -1153,41 +1150,11 @@ public class BrowserActivity extends Activity {
                     }).show());
         }
         if (favs.isEmpty()) {
-            TextView hint = Ui.text(this, "Stránku přidáš hvězdičkou v menu (⋮). Záložky z jiného prohlížeče načteš v Oblíbených → ⋮ → Importovat.", 13, Ui.TEXT_DIM);
+            TextView hint = Ui.text(this, "Stránku sem přidáš hvězdičkou v menu (⋮). V Oblíbených můžeš do složky Rychlý přístup přesunout i cokoli dalšího.", 13, Ui.TEXT_DIM);
             hint.setPadding(dp(4), dp(4), dp(4), dp(8));
             col.addView(hint, col.indexOfChild(grid));
         }
         homeGridFinish(grid);
-
-        android.content.SharedPreferences sp = getSharedPreferences("home", MODE_PRIVATE);
-        java.util.Set<String> hidden = sp.getStringSet("hidden", new java.util.HashSet<>());
-        List<HistoryDb.Entry> top = new ArrayList<>();
-        for (HistoryDb.Entry e : history.topSites(30)) {
-            String h = Uri.parse(e.url).getHost();
-            if (h == null || hosts.contains(h) || hidden.contains(h)) continue;
-            top.add(e);
-            if (top.size() >= 8) break;
-        }
-        if (!top.isEmpty()) {
-            homeSection(col, "Nejnavštěvovanější", null);
-            LinearLayout g2 = homeGrid(col);
-            for (HistoryDb.Entry e : top) {
-                String h = Uri.parse(e.url).getHost();
-                String label = h.startsWith("www.") ? h.substring(4) : h;
-                homeTile(g2, label, e.url, () -> new android.app.AlertDialog.Builder(this)
-                        .setTitle(label)
-                        .setItems(new String[]{"Přidat do oblíbených", "Skrýt"}, (d, w) -> {
-                            if (w == 0) bm.add(Bookmarks.ROOT, e.title == null || e.title.isEmpty() ? label : e.title, e.url);
-                            else {
-                                java.util.Set<String> hs = new java.util.HashSet<>(hidden);
-                                hs.add(h);
-                                sp.edit().putStringSet("hidden", hs).apply();
-                            }
-                            updateHome();
-                        }).show());
-            }
-            homeGridFinish(g2);
-        }
         homeView.setVisibility(View.VISIBLE);
     }
 

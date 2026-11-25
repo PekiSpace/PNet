@@ -39,6 +39,7 @@ public class BookmarksActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         db = Bookmarks.get(this);
+        db.quickAccess();
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -130,7 +131,8 @@ public class BookmarksActivity extends Activity {
             if (bmp != null) {
                 icon.setImageBitmap(bmp);
             } else {
-                icon.setImageResource(it.isFolder() ? R.drawable.ic_folder : R.drawable.ic_public);
+                icon.setImageResource(db.isQuickAccess(it.id) ? R.drawable.ic_star_fill
+                        : it.isFolder() ? R.drawable.ic_folder : R.drawable.ic_public);
                 icon.setColorFilter(Ui.ACCENT_LIGHT);
             }
             row.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
@@ -165,10 +167,13 @@ public class BookmarksActivity extends Activity {
             labels.add("Otevřít v novém panelu");
             acts.add(() -> open(it.url, true));
         }
-        labels.add("Upravit");
-        acts.add(() -> edit(it));
-        labels.add("Přesunout do složky");
-        acts.add(() -> moveTo(it));
+        boolean quick = db.isQuickAccess(it.id);
+        if (!quick) {
+            labels.add("Upravit");
+            acts.add(() -> edit(it));
+            labels.add("Přesunout do složky");
+            acts.add(() -> moveTo(it));
+        }
         labels.add("Posunout výš");
         acts.add(() -> {
             db.move(it.id, -1);
@@ -179,8 +184,8 @@ public class BookmarksActivity extends Activity {
             db.move(it.id, 1);
             render();
         });
-        labels.add("Smazat");
-        acts.add(() -> new AlertDialog.Builder(this)
+        if (!quick) labels.add("Smazat");
+        if (!quick) acts.add(() -> new AlertDialog.Builder(this)
                 .setMessage(it.isFolder() ? "Smazat složku „" + it.title + "“ i s obsahem?" : "Smazat „" + it.title + "“?")
                 .setPositiveButton("Smazat", (d, w) -> {
                     db.delete(it.id);

@@ -58,6 +58,28 @@ final class Bookmarks extends SQLiteOpenHelper {
 
     // ------------------------------------------------------------------ čtení
 
+    static final String QUICK = "Rychlý přístup";
+
+    /** Složka „Rychlý přístup“ – její záložky jsou na úvodní stránce. Když chybí, založí se. */
+    long quickAccess() {
+        android.content.SharedPreferences sp = ctx.getSharedPreferences("bookmarks", Context.MODE_PRIVATE);
+        long id = sp.getLong("quick", -1);
+        Item f = id > 0 ? byId(id) : null;
+        if (f == null || !f.isFolder()) {
+            id = addFolder(ROOT, QUICK);
+            // na začátek seznamu
+            ContentValues v = new ContentValues();
+            v.put("position", -1);
+            getWritableDatabase().update("bookmarks", v, "id = ?", new String[]{String.valueOf(id)});
+            sp.edit().putLong("quick", id).apply();
+        }
+        return id;
+    }
+
+    boolean isQuickAccess(long id) {
+        return id > 0 && ctx.getSharedPreferences("bookmarks", Context.MODE_PRIVATE).getLong("quick", -1) == id;
+    }
+
     List<Item> list(long parent) {
         List<Item> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().query("bookmarks", new String[]{"id", "parent", "title", "url"},
@@ -67,11 +89,12 @@ final class Bookmarks extends SQLiteOpenHelper {
         return out;
     }
 
-    /** Záložky (ne složky) přímo v kořeni – dlaždice na úvodní stránce. */
+    /** Záložky z Rychlého přístupu – dlaždice na úvodní stránce. */
     List<Item> top(int limit) {
         List<Item> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().query("bookmarks", new String[]{"id", "parent", "title", "url"},
-                "parent = 0 AND url IS NOT NULL", null, null, null, "position, id", String.valueOf(limit))) {
+                "parent = ? AND url IS NOT NULL", new String[]{String.valueOf(quickAccess())}, null, null, "position, id",
+                String.valueOf(limit))) {
             while (c.moveToNext()) out.add(item(c));
         }
         return out;
@@ -295,7 +318,7 @@ final class Bookmarks extends SQLiteOpenHelper {
         b.append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
                 .append("<!-- This is an automatically generated file. It will be read and overwritten. DO NOT EDIT! -->\n")
                 .append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
-                .append("<TITLE>Bookmarks</TITLE>\n<H1>Oblíbené PekiWeb</H1>\n");
+                .append("<TITLE>Bookmarks</TITLE>\n<H1>Oblíbené PBrowser</H1>\n");
         exportFolder(b, ROOT, 0);
         return b.toString();
     }

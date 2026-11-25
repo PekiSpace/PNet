@@ -162,7 +162,7 @@ final class Extensions {
         String id = JSONObject.quote(e.id);
         String name = JSONObject.quote(e.name);
         return "(function(){if(window.__peki[" + id + "])return;window.__peki[" + id + "]=1;\n"
-                + "var GM_info={script:{name:" + name + ",version:" + JSONObject.quote(e.version) + "},scriptHandler:'PekiWeb',version:'1'};\n"
+                + "var GM_info={script:{name:" + name + ",version:" + JSONObject.quote(e.version) + "},scriptHandler:'PBrowser',version:'1'};\n"
                 + "var __P='__peki_'+" + id + "+'_';\n"
                 + "function GM_getValue(k,d){try{var v=localStorage.getItem(__P+k);return v===null?d:JSON.parse(v);}catch(x){return d;}}\n"
                 + "function GM_setValue(k,v){try{localStorage.setItem(__P+k,JSON.stringify(v));}catch(x){}}\n"

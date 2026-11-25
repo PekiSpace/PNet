@@ -1,4 +1,4 @@
-// Vytáhne skriptlety z uBlock Origin (src/js/resources) do JSON pro PekiWeb.
+// Vytáhne skriptlety z uBlock Origin (src/js/resources) do JSON pro PBrowser.
 // Použití: node tools/build-scriptlets.mjs <cesta k checkoutu uBlock> <výstup.json>
 // Zároveň zkopíruje náhradní zdroje pro $redirect do složky war/ vedle výstupu.
 // Skriptlety jsou © Raymond Hill a přispěvatelé, GPLv3 (https://github.com/gorhill/uBlock).
