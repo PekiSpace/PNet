@@ -90,6 +90,7 @@ public class BrowserActivity extends Activity {
         MediaSession media;
         boolean playing;
         String mediaTitle;
+        boolean started;            // už začala načítat skutečná stránka (ne úvodní about:blank)
         final Map<String, WebExtension.Action> actions = new HashMap<>();
 
         String url() {
@@ -482,8 +483,11 @@ public class BrowserActivity extends Activity {
             }
         }
         if (t.session != null) {
-            t.session.stop();
-            t.session.close();
+            try {
+                if (t.session.isOpen()) t.session.stop();
+                t.session.close();
+            } catch (Exception ignored) {
+            }
         }
         updateTabCount();
     }
@@ -1766,7 +1770,7 @@ public class BrowserActivity extends Activity {
     private void locationChanged(Tab tab, String url) {
         if (url == null) return;
         // úvodní about:blank nové session nepřepíše adresu, která se teprve načítá
-        if (HOME.equals(url) && tab.url != null && !HOME.equals(tab.url) && tab.progress < 100) return;
+        if (HOME.equals(url) && !tab.started && !isHome(tab)) return;
         tab.url = url;
         String host = Uri.parse(url).getHost();
         if (host != null && !host.equals(tab.pageHost)) {
@@ -1887,7 +1891,10 @@ public class BrowserActivity extends Activity {
                 tab.pageHost = host;
                 applyZoom(tab);
             }
-            if (url != null && !HOME.equals(url)) tab.url = url;
+            if (url != null && !HOME.equals(url)) {
+                tab.url = url;
+                tab.started = true;
+            }
             if (tab == current) {
                 progress.setVisibility(HOME.equals(url) ? View.GONE : View.VISIBLE);
                 updateHome();

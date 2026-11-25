@@ -37,9 +37,19 @@ Soukromí: jediné oprávnění je INTERNET – pro stránky, které otevřeš, 
 
 APK se sestaví po každém pushi do `main` a objeví se v Releases.
 
-## Pokus: PBrowser Gecko
+## PBrowser Gecko (`gecko/`)
 
-Složka `gecko/` je samostatná aplikace (`cz.peki.web.gecko`, instaluje se vedle PBrowseru) nad GeckoView, tedy jádrem Firefoxu. Rozšíření se instalují jako ve Firefoxu z podepsaných .xpi (addons.mozilla.org): uBlock Origin 1.77.0 je přibalený (`gecko/src/main/assets/ublock_origin.xpi`) a nainstaluje se při prvním spuštění, další přes menu ⋮ → Načíst rozšíření ze souboru. Tlačítka rozšíření jsou vedle adresy (klepnutí = jejich okno, podržení = nastavení / vypnout / odebrat). Předvolby Gecka vypínají telemetrii, Remote Settings, Safe Browsing, detekci portálu, DoH, přednačítání a aktualizace rozšíření z AMO (`Gecko.java`). Sestavuje se jen s `-Pgecko` (workflow `gecko.yml`, předběžné vydání `gecko-v…` v Releases), na hlavní aplikaci ani CoGo nemá vliv.
+Nástupce nad GeckoView, tedy jádrem Firefoxu – samostatná aplikace `cz.peki.web.gecko`, instaluje se vedle PBrowseru. Umí totéž co verze nad WebView (panely, lišta, menu, oblíbené, historie, anonymní panely, jen HTTPS, čtečka, obraz v obraze, zvuk na pozadí, stahování včetně videí z X, oprávnění webů, záloha …), s těmito rozdíly:
+
+- blokování reklam obstarává **uBlock Origin** jako normální rozšíření (přibalený `gecko/src/main/assets/ublock_origin.xpi`, instaluje se při prvním spuštění). V menu je u webu jeho ikona s počtem zablokovaných, „Blokování reklam“ otevře jeho nastavení a „Zablokované požadavky“ jeho záznamník
+- další rozšíření z podepsaných .xpi: menu → Rozšíření → Načíst ze souboru, nebo rovnou z addons.mozilla.org (tlačítko Přidat do Firefoxu). Uživatelské skripty a styly přes Violentmonkey / Stylus
+- vestavěný pomocník `assets/pbhelper` (vlastní rozšíření, mluví s aplikací přes native messaging): čtečka (Readability), hledání videí a obraz v obraze, ikony webů, videa z X a vyhazování sponzorovaných příspěvků přímo z odpovědí API X
+- dlouhý stisk na odkazu / obrázku / videu: nabídka (nový panel, anonymní panel, kopírovat, stáhnout, obraz v obraze)
+- stahování dostává soubor od Gecka i s přihlášením (cookies) a ukládá ho do složky Stažené
+- tmavé weby: jen weby s vlastním tmavým režimem (ztmavení ostatních umí rozšíření Dark Reader)
+- předvolby Gecka (`Gecko.java`) vypínají telemetrii, Remote Settings, Safe Browsing, detekci portálu, DoH, přednačítání a aktualizace z Mozilly
+
+Sestavuje se jen s `-Pgecko` (workflow `gecko.yml`, předběžné vydání `gecko-v…` v Releases), na verzi nad WebView ani CoGo nemá vliv.
 
 ## Licence
 
