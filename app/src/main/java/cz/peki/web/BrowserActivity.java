@@ -69,6 +69,7 @@ public class BrowserActivity extends Activity {
     private static final String HOME = "about:blank";
     private static final int REQ_FILE = 1;
     private static final int REQ_HISTORY = 2;
+    private static final int REQ_BOOKMARKS = 3;
 
     /** Jeden panel = jeden WebView. */
     private static final class Tab {
@@ -203,6 +204,11 @@ public class BrowserActivity extends Activity {
         progress.setVisibility(View.GONE);
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM);
         webHolder.addView(progress, plp);
+        homeView = new ScrollView(this);
+        homeView.setBackgroundColor(Ui.BG);
+        homeView.setFillViewport(true);
+        homeView.setVisibility(View.GONE);
+        webHolder.addView(homeView, webHolder.indexOfChild(progress), new FrameLayout.LayoutParams(-1, -1));
 
         // návrhy z historie při psaní adresy
         suggestBox = new LinearLayout(this);
@@ -405,6 +411,7 @@ public class BrowserActivity extends Activity {
         closeFind();
         showBar();
         showUrl();
+        updateHome();
     }
 
     private void closeTab(Tab t) {
@@ -847,12 +854,13 @@ public class BrowserActivity extends Activity {
         LinearLayout c1 = sheetCard(root);
         LinearLayout tiles = new LinearLayout(this);
         tiles.setPadding(dp(10), dp(10), dp(10), dp(10));
+        sheetTile(tiles, R.drawable.ic_star, "Oblíbené", sheet, 20);
         sheetTile(tiles, R.drawable.ic_history, "Historie", sheet, 4);
         sheetTile(tiles, R.drawable.ic_download, "Stahování", sheet, 15);
         sheetTile(tiles, R.drawable.ic_extension, "Rozšíření", sheet, 16);
-        sheetTile(tiles, R.drawable.ic_shield, "Blokování", sheet, 17);
         c1.addView(tiles);
         sheetDivider(c1);
+        sheetRow(c1, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
         if (page && Prefs.autofill(this)) sheetRow(c1, R.drawable.ic_key, "Vyplnit přihlášení", sheet, 14);
         sheetRow(c1, R.drawable.ic_settings, "Nastavení", sheet, 11);
 
@@ -888,6 +896,13 @@ public class BrowserActivity extends Activity {
                 });
                 head.addView(shield);
             }
+            boolean fav = Bookmarks.get(this).byUrl(current.url()) != null;
+            ImageView star = icon(fav ? R.drawable.ic_star_fill : R.drawable.ic_star, fav ? Ui.ACCENT_LIGHT : Ui.TEXT);
+            star.setOnClickListener(v -> {
+                sheet.dismiss();
+                onMenu(21);
+            });
+            head.addView(star, new LinearLayout.LayoutParams(dp(48), dp(44)));
             ImageView share = icon(R.drawable.ic_share, Ui.TEXT);
             share.setOnClickListener(v -> {
                 sheet.dismiss();
@@ -1058,6 +1073,21 @@ public class BrowserActivity extends Activity {
             case 15:
                 startActivity(new Intent(this, DownloadsActivity.class));
                 return true;
+            case 20:
+                startActivityForResult(new Intent(this, BookmarksActivity.class), REQ_BOOKMARKS);
+                return true;
+            case 21: {
+                Bookmarks bm = Bookmarks.get(this);
+                if (bm.byUrl(url) != null) {
+                    bm.deleteUrl(url);
+                    Toast.makeText(this, "Odebráno z oblíbených", Toast.LENGTH_SHORT).show();
+                } else if (!isHome(current)) {
+                    String t = current.web.getTitle();
+                    bm.add(Bookmarks.ROOT, t == null || t.isEmpty() ? displayUrl(url) : t, url);
+                    Toast.makeText(this, "Přidáno do oblíbených", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
             case 16:
                 startActivity(new Intent(this, ExtensionsActivity.class));
                 return true;
@@ -1073,6 +1103,163 @@ public class BrowserActivity extends Activity {
                 return true;
         }
         return false;
+    }
+
+    // ------------------------------------------------------------------ úvodní stránka
+
+    private ScrollView homeView;
+    private final java.util.concurrent.ExecutorService iconSaver = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** Nový panel: místo prázdné stránky oblíbené a nejnavštěvovanější weby. */
+    private void updateHome() {
+        if (homeView == null) return;
+        if (current == null || !isHome(current)) {
+            homeView.setVisibility(View.GONE);
+            return;
+        }
+        homeView.removeAllViews();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(40), dp(16), dp(24));
+        homeView.addView(col);
+
+        LinearLayout logo = new LinearLayout(this);
+        logo.setGravity(Gravity.CENTER);
+        ImageView li = new ImageView(this);
+        li.setImageResource(R.mipmap.ic_launcher);
+        logo.addView(li, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView lt = Ui.text(this, "PekiWeb", 26, Ui.TEXT);
+        lt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        lt.setPadding(dp(12), 0, 0, 0);
+        logo.addView(lt);
+        col.addView(logo);
+
+        Bookmarks bm = Bookmarks.get(this);
+        List<Bookmarks.Item> favs = bm.top(16);
+        java.util.Set<String> hosts = new java.util.HashSet<>();
+        homeSection(col, "Oblíbené", v -> onMenu(20));
+        LinearLayout grid = homeGrid(col);
+        for (Bookmarks.Item f : favs) {
+            String h = Uri.parse(f.url).getHost();
+            if (h != null) hosts.add(h);
+            homeTile(grid, f.title, f.url, () -> new android.app.AlertDialog.Builder(this)
+                    .setTitle(f.title)
+                    .setItems(new String[]{"Otevřít v novém panelu", "Odebrat z oblíbených"}, (d, w) -> {
+                        if (w == 0) switchTo(newTab(f.url));
+                        else {
+                            bm.delete(f.id);
+                            updateHome();
+                        }
+                    }).show());
+        }
+        if (favs.isEmpty()) {
+            TextView hint = Ui.text(this, "Stránku přidáš hvězdičkou v menu (⋮). Záložky z jiného prohlížeče načteš v Oblíbených → ⋮ → Importovat.", 13, Ui.TEXT_DIM);
+            hint.setPadding(dp(4), dp(4), dp(4), dp(8));
+            col.addView(hint, col.indexOfChild(grid));
+        }
+        homeGridFinish(grid);
+
+        android.content.SharedPreferences sp = getSharedPreferences("home", MODE_PRIVATE);
+        java.util.Set<String> hidden = sp.getStringSet("hidden", new java.util.HashSet<>());
+        List<HistoryDb.Entry> top = new ArrayList<>();
+        for (HistoryDb.Entry e : history.topSites(30)) {
+            String h = Uri.parse(e.url).getHost();
+            if (h == null || hosts.contains(h) || hidden.contains(h)) continue;
+            top.add(e);
+            if (top.size() >= 8) break;
+        }
+        if (!top.isEmpty()) {
+            homeSection(col, "Nejnavštěvovanější", null);
+            LinearLayout g2 = homeGrid(col);
+            for (HistoryDb.Entry e : top) {
+                String h = Uri.parse(e.url).getHost();
+                String label = h.startsWith("www.") ? h.substring(4) : h;
+                homeTile(g2, label, e.url, () -> new android.app.AlertDialog.Builder(this)
+                        .setTitle(label)
+                        .setItems(new String[]{"Přidat do oblíbených", "Skrýt"}, (d, w) -> {
+                            if (w == 0) bm.add(Bookmarks.ROOT, e.title == null || e.title.isEmpty() ? label : e.title, e.url);
+                            else {
+                                java.util.Set<String> hs = new java.util.HashSet<>(hidden);
+                                hs.add(h);
+                                sp.edit().putStringSet("hidden", hs).apply();
+                            }
+                            updateHome();
+                        }).show());
+            }
+            homeGridFinish(g2);
+        }
+        homeView.setVisibility(View.VISIBLE);
+    }
+
+    private void homeSection(LinearLayout col, String title, View.OnClickListener more) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(4), dp(28), dp(4), dp(8));
+        row.addView(Ui.text(this, title, 15, Ui.ACCENT_LIGHT), new LinearLayout.LayoutParams(0, -2, 1f));
+        if (more != null) {
+            TextView all = Ui.text(this, "Vše ›", 14, Ui.TEXT_DIM);
+            all.setOnClickListener(more);
+            all.setPadding(dp(8), dp(4), dp(4), dp(4));
+            row.addView(all);
+        }
+        col.addView(row);
+    }
+
+    /** Mřížka po čtyřech. */
+    private LinearLayout homeGrid(LinearLayout col) {
+        LinearLayout g = new LinearLayout(this);
+        g.setOrientation(LinearLayout.VERTICAL);
+        col.addView(g);
+        return g;
+    }
+
+    private void homeTile(LinearLayout grid, String label, String url, Runnable longPress) {
+        LinearLayout row = grid.getChildCount() == 0 ? null : (LinearLayout) grid.getChildAt(grid.getChildCount() - 1);
+        if (row == null || row.getChildCount() >= 4) {
+            row = new LinearLayout(this);
+            grid.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setPadding(dp(4), dp(8), dp(4), dp(8));
+        t.setClickable(true);
+        FrameLayout circle = new FrameLayout(this);
+        circle.setBackground(Ui.round(0xFF1E2026, dp(18)));
+        String host = Uri.parse(url).getHost();
+        Bitmap ic = Bookmarks.get(this).icon(host);
+        if (ic != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(ic);
+            circle.addView(iv, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+        } else {
+            String base = host == null ? "?" : (host.startsWith("www.") ? host.substring(4) : host);
+            TextView letter = Ui.text(this, base.isEmpty() ? "?" : base.substring(0, 1).toUpperCase(), 22, Ui.ACCENT_LIGHT);
+            letter.setGravity(Gravity.CENTER);
+            circle.addView(letter, new FrameLayout.LayoutParams(-1, -1));
+        }
+        t.addView(circle, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        TextView tv = Ui.line(this, label, 12, Ui.TEXT);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(0, dp(6), 0, 0);
+        t.addView(tv, new LinearLayout.LayoutParams(-1, -2));
+        t.setOnClickListener(v -> {
+            hideKeyboard();
+            urlField.clearFocus();
+            current.web.loadUrl(url);
+        });
+        t.setOnLongClickListener(v -> {
+            longPress.run();
+            return true;
+        });
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+    }
+
+    /** Doplní poslední řádek mřížky prázdnými místy, ať dlaždice nejsou roztažené. */
+    private void homeGridFinish(LinearLayout grid) {
+        if (grid.getChildCount() == 0) return;
+        LinearLayout row = (LinearLayout) grid.getChildAt(grid.getChildCount() - 1);
+        while (row.getChildCount() < 4) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
     }
 
     // ------------------------------------------------------------------ stahování videí
@@ -1267,6 +1454,7 @@ public class BrowserActivity extends Activity {
             tab.blockedLog.clear();
             if (tab == current) {
                 progress.setVisibility(HOME.equals(url) ? View.GONE : View.VISIBLE);
+                updateHome();
                 showBar();
                 showUrl();
             }
@@ -1413,6 +1601,15 @@ public class BrowserActivity extends Activity {
         }
 
         @Override
+        public void onReceivedIcon(WebView view, Bitmap icon) {
+            String host = tab.pageHost;
+            if (host != null && icon != null) {
+                Bitmap copy = icon.copy(Bitmap.Config.ARGB_8888, false);
+                iconSaver.execute(() -> Bookmarks.get(BrowserActivity.this).saveIcon(host, copy));
+            }
+        }
+
+        @Override
         public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
             if (!isUserGesture && !Prefs.popups(BrowserActivity.this)) return false;   // vyskakovací okna bez kliknutí blokujeme
             Tab t = newTab(null);
@@ -1548,7 +1745,7 @@ public class BrowserActivity extends Activity {
         if (req == REQ_FILE) {
             if (fileCallback != null) fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
             fileCallback = null;
-        } else if (req == REQ_HISTORY && res == RESULT_OK && data != null) {
+        } else if ((req == REQ_HISTORY || req == REQ_BOOKMARKS) && res == RESULT_OK && data != null) {
             String url = data.getStringExtra(HistoryActivity.EXTRA_URL);
             if (url == null) return;
             if (data.getBooleanExtra(HistoryActivity.EXTRA_NEW_TAB, false)) {
@@ -1587,6 +1784,7 @@ public class BrowserActivity extends Activity {
         if (current != null) current.web.onResume();
         for (Tab t : tabs) syncScripts(t);   // po návratu z obrazovky Rozšíření
         loadPrefs();                         // po návratu z Nastavení
+        updateHome();                        // po návratu z Oblíbených
         for (Tab t : tabs) applySettings(t);
     }
 

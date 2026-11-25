@@ -3,8 +3,8 @@ plugins {
 }
 
 /** Verze aplikace: číslo sestavení a název, který se objeví i v názvu APK. */
-val appVersionCode = 13
-val appVersionName = "0.10"
+val appVersionCode = 14
+val appVersionName = "0.11"
 
 // APK vznikne jako PekiWeb-<verze>-<typ>.apk
 the<BasePluginExtension>().archivesName.set("PekiWeb-$appVersionName")

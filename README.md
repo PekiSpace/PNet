@@ -10,6 +10,8 @@ Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložení
 - nastavení ve stylu Pekey: vyhledávač (DuckDuckGo, Startpage, Brave, Seznam, Qwant, Ecosia, Bing), návrhy, obnova panelů, historie, cookies třetích stran, mazání dat, schovávání lišty, tah mezi panely, velikost písma, tmavé weby, JavaScript, vyskakovací okna, verze pro počítač, výchozí prohlížeč
 - vestavěné opravy (`assets/pekiweb-filters.txt`): mj. sponzorované příspěvky na X
 - vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování)
+- oblíbené se složkami (hvězdička v menu), úpravy, přesuny, pořadí; import a export HTML (Firefox, Waterfox, Chrome, Brave …)
+- úvodní stránka nového panelu: dlaždice oblíbených a nejnavštěvovanějších webů s ikonami (ukládají se při návštěvě)
 - historie (hledání, mazání po jedné i celá), otevřené panely se pamatují a načítají se až při zobrazení
 - menu: vpřed, obnovit, nový panel, historie, najít na stránce, verze pro počítač, sdílet, otevřít v jiné aplikaci, zavřít panel
 - stahování přes systémového správce do složky Stažené, přehled stažených souborů; stahování videí z X/Twitteru (MP4 v nejvyšší kvalitě z dat timeline) i z prvků video na jiných webech

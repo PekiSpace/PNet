@@ -82,6 +82,19 @@ public class HistoryDb extends SQLiteOpenHelper {
         return query("url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\'", new String[]{like, like}, "last DESC", limit);
     }
 
+    /** Nejnavštěvovanější weby – za každý host jedna (nejčastější) adresa. */
+    public List<Entry> topSites(int limit) {
+        List<Entry> out = new ArrayList<>();
+        java.util.Set<String> hosts = new java.util.HashSet<>();
+        for (Entry e : query("visits > 1", null, "visits DESC, last DESC", 300)) {
+            String h = android.net.Uri.parse(e.url).getHost();
+            if (h == null || !hosts.add(h.startsWith("www.") ? h.substring(4) : h)) continue;
+            out.add(e);
+            if (out.size() >= limit) break;
+        }
+        return out;
+    }
+
     public void delete(String url) {
         getWritableDatabase().delete("history", "url = ?", new String[]{url});
     }

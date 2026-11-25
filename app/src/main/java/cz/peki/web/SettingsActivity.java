@@ -110,6 +110,8 @@ public class SettingsActivity extends Activity {
         int ext = Extensions.get(this).all().size();
         addRow(more, "Rozšíření", ext == 0 ? "Uživatelské skripty a styly" : "Nainstalováno: " + ext,
                 () -> startActivity(new Intent(this, ExtensionsActivity.class)));
+        addRow(more, "Oblíbené", "Záložky, složky, import a export HTML",
+                () -> startActivity(new Intent(this, BookmarksActivity.class)));
         addRow(more, "Historie", "Prohlížené stránky",
                 () -> startActivity(new Intent(this, HistoryActivity.class)));
         addRow(more, "Stahování", "Stažené soubory a videa",
