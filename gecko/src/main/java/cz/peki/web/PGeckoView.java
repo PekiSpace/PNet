@@ -23,6 +23,8 @@ public class PGeckoView extends GeckoView {
 
     public PGeckoView(Context c) {
         super(c);
+        // pole formulářů jsou virtuální prvky – bez toho je Android nemusí poslat správci hesel
+        setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_YES);
     }
 
     void setTouchHook(TouchHook h) {

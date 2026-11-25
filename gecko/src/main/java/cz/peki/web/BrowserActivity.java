@@ -797,7 +797,11 @@ public class BrowserActivity extends Activity {
         if (!prefHideBar) showBar();
         Gecko.apply(this);
         // vyplňování ze správce hesel (systémová služba automatického vyplňování)
-        view.setAutofillEnabled(Prefs.autofill(this));
+        // GeckoView sama důležitost pro automatické vyplňování nenastavuje – bez toho ji Android
+        // do struktury pro správce hesel nemusí zahrnout (WebView verze to měla taky)
+        boolean af = Prefs.autofill(this);
+        view.setImportantForAutofill(af ? View.IMPORTANT_FOR_AUTOFILL_YES : View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        view.setAutofillEnabled(af);
         if (current != null) applyZoom(current);
     }
 
@@ -815,7 +819,16 @@ public class BrowserActivity extends Activity {
             return;
         }
         view.requestFocus();
-        am.requestAutofill(view);
+        // pole s kurzorem je virtuální prvek GeckoView – správci hesel se musí říct, které to je
+        GeckoSession s = current != null ? current.session : null;
+        org.mozilla.geckoview.Autofill.Node focused = s != null ? s.getAutofillSession().getFocused() : null;
+        if (focused == null) {
+            Toast.makeText(this, "Nejdřív klepni do pole pro jméno nebo heslo", Toast.LENGTH_SHORT).show();
+            am.requestAutofill(view);
+            return;
+        }
+        int id = s.getAutofillSession().dataFor(focused).getId();
+        am.requestAutofill(view, id, new android.graphics.Rect(focused.getScreenRect()));
     }
 
     // ------------------------------------------------------------------ lišta: skrývání a přepínání panelů
