@@ -33,8 +33,11 @@ final class FilterEngine {
     static final int SCRIPT = 1, IMAGE = 1 << 1, STYLESHEET = 1 << 2, XHR = 1 << 3, SUBDOCUMENT = 1 << 4,
             MEDIA = 1 << 5, FONT = 1 << 6, OBJECT = 1 << 7, PING = 1 << 8, WEBSOCKET = 1 << 9, OTHER = 1 << 10;
     static final int ALL_TYPES = (1 << 11) - 1;
-    /** Typ se nepodařilo zjistit – pravidla s omezením typu se uplatní taky. */
-    static final int UNKNOWN = ALL_TYPES;
+    /**
+     * Typ se nepodařilo zjistit (typicky fetch/XHR nebo skript bez přípony). Bereme ho jako skript, XHR
+     * nebo „other“ – ne jako ping, obrázek apod., jinak by třeba „||seznam.cz^$ping“ shodilo celý web.
+     */
+    static final int UNKNOWN = SCRIPT | XHR | OTHER;
 
     private static final Map<String, Integer> TYPE_NAMES = new HashMap<>();
 

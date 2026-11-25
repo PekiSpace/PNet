@@ -80,6 +80,7 @@ public class BrowserActivity extends Activity {
         String pending;     // obnovený panel se načte až při prvním zobrazení
         volatile String pageHost;   // pro blokování (čte se mimo hlavní vlákno)
         final AtomicInteger blocked = new AtomicInteger();
+        final List<String> blockedLog = java.util.Collections.synchronizedList(new ArrayList<>());
         ScriptHandler docScript;    // skripty a styly vkládané na začátek dokumentu
         int extVersion = -1;
         ScriptHandler filterScript; // skrývání prvků a skriptlety uBO
@@ -719,6 +720,7 @@ public class BrowserActivity extends Activity {
             m.add(0, 10, 0, "Blokovat na " + displayUrl(host) + " (" + current.blocked.get() + ")")
                     .setCheckable(true).setChecked(!filters.isSiteOff(host));
         }
+        if (filters.isEnabled() && host != null && !isHome(current)) m.add(0, 13, 0, "Zablokované požadavky");
         m.add(0, 11, 0, "Blokování reklam…");
         m.add(0, 12, 0, "Rozšíření…");
         pm.setOnMenuItemClickListener(this::onMenu);
@@ -772,11 +774,32 @@ public class BrowserActivity extends Activity {
             case 11:
                 startActivity(new Intent(this, FiltersActivity.class));
                 return true;
+            case 13:
+                showBlockedLog();
+                return true;
             case 12:
                 startActivity(new Intent(this, ExtensionsActivity.class));
                 return true;
         }
         return false;
+    }
+
+    /** Seznam zablokovaných požadavků na aktuální stránce (✕ zablokováno, ↪ nahrazeno). */
+    private void showBlockedLog() {
+        List<String> log;
+        synchronized (current.blockedLog) {
+            log = new ArrayList<>(current.blockedLog);
+        }
+        TextView tv = Ui.text(this, log.isEmpty() ? "Nic zablokováno." : android.text.TextUtils.join("\n\n", log), 12, Ui.TEXT);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(20), dp(12), dp(20), dp(12));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Zablokováno: " + log.size())
+                .setView(sv)
+                .setPositiveButton("Zavřít", null)
+                .show();
     }
 
     private void openFind() {
@@ -894,6 +917,7 @@ public class BrowserActivity extends Activity {
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             tab.pageHost = url == null ? null : Uri.parse(url).getHost();
             tab.blocked.set(0);
+            tab.blockedLog.clear();
             if (tab == current) {
                 progress.setVisibility(HOME.equals(url) ? View.GONE : View.VISIBLE);
                 showBar();
@@ -910,6 +934,7 @@ public class BrowserActivity extends Activity {
             FilterEngine.Verdict v = filters.match(u.toString(), u.getHost(), tab.pageHost, requestType(req), req.getMethod());
             if (!v.block) return null;
             tab.blocked.incrementAndGet();
+            if (tab.blockedLog.size() < 300) tab.blockedLog.add((v.redirect != null ? "↪ " : "✕ ") + u);
             byte[] body = v.redirect != null ? filters.redirect(v.redirect) : null;
             String mime = body != null ? Scriptlets.mimeFor(v.redirect) : "text/plain";
             WebResourceResponse r = new WebResourceResponse(mime, "utf-8", new ByteArrayInputStream(body != null ? body : new byte[0]));
@@ -977,7 +1002,7 @@ public class BrowserActivity extends Activity {
                 case "embed":
                     return FilterEngine.OBJECT;
                 case "empty":
-                    return FilterEngine.XHR | FilterEngine.PING | FilterEngine.WEBSOCKET | FilterEngine.OTHER;
+                    return FilterEngine.XHR | FilterEngine.OTHER;
             }
         }
         String path = req.getUrl().getPath();
