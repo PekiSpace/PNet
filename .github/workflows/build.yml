@@ -4,7 +4,7 @@ name: Build APK
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "gecko/**", ".github/workflows/gecko.yml"]
   workflow_dispatch:
 
 permissions:

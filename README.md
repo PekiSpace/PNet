@@ -37,6 +37,10 @@ Soukromí: jediné oprávnění je INTERNET – pro stránky, které otevřeš, 
 
 APK se sestaví po každém pushi do `main` a objeví se v Releases.
 
+## Pokus: PBrowser Gecko
+
+Složka `gecko/` je samostatná aplikace (`cz.peki.web.gecko`, instaluje se vedle PBrowseru) nad GeckoView, tedy jádrem Firefoxu, s přibaleným uBlock Origin 1.77.0 (`gecko/ubo/*.xpi`, při sestavení se rozbalí do assets). Zatím jeden panel, adresní řádek a tlačítko uBO s jeho vyskakovacím oknem. Předvolby Gecka vypínají telemetrii, Remote Settings, Safe Browsing, detekci portálu, DoH a přednačítání (`Gecko.java`). Sestavuje se jen s `-Pgecko` (workflow `gecko.yml`, předběžné vydání `gecko-v…` v Releases), na hlavní aplikaci ani CoGo nemá vliv.
+
 ## Licence
 
 PBrowser je pod licencí GNU GPL v3 (soubor `LICENSE`), protože obsahuje skriptlety a náhradní zdroje z [uBlock Origin](https://github.com/gorhill/uBlock) (© Raymond Hill a přispěvatelé, GPLv3) – složka `app/src/main/assets/ubo`. Aktualizuje je jednou týdně workflow `ubo-scriptlets.yml` pomocí `tools/build-scriptlets.mjs`.
