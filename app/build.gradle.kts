@@ -3,8 +3,8 @@ plugins {
 }
 
 /** Verze aplikace: číslo sestavení a název, který se objeví i v názvu APK. */
-val appVersionCode = 4
-val appVersionName = "0.4"
+val appVersionCode = 5
+val appVersionName = "0.5"
 
 // APK vznikne jako PekiWeb-<verze>-<typ>.apk
 the<BasePluginExtension>().archivesName.set("PekiWeb-$appVersionName")
@@ -49,4 +49,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // skripty na začátku dokumentu (document-start) a GM_xmlhttpRequest přes aplikaci
+    implementation("androidx.webkit:webkit:1.18.0")
 }

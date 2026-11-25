@@ -70,10 +70,45 @@ final class Extensions {
 
     // ------------------------------------------------------------------ vkládání do stránky
 
+    /** Mění se při každé změně skriptů/stylů – podle toho se znovu registruje skript v panelech. */
+    int version() {
+        return version;
+    }
+
+    private volatile int version;
+    /** Tajný klíč pro GM_xmlhttpRequest: zná ho jen náš vložený kód, stránka si ho nepřečte. */
+    private final String token = randomToken();
+
+    private void changed() {
+        version++;
+    }
+
     /**
-     * JavaScript, který se má spustit na stránce. {@code early} = chvíle, kdy je nový dokument
-     * poprvé vidět (styly a skripty document-start/end); jinak po dokončení načítání (document-idle).
-     * Každý skript se v jednom dokumentu spustí jen jednou, i když se vloží vícekrát.
+     * Jeden skript pro {@code WebViewCompat.addDocumentStartJavaScript}: spustí se na začátku každého
+     * dokumentu a sám rozhodne, které styly a skripty na adresu patří a kdy je spustit (@run-at).
+     */
+    String documentStartScript() {
+        StringBuilder body = new StringBuilder();
+        for (UserExt e : list) {
+            if (!e.enabled || e.error != null) continue;
+            if (UserExt.CSS.equals(e.type)) {
+                for (UserExt.Section sec : e.sections) {
+                    body.append("if(").append(sectionCondJs(sec)).append("){")
+                            .append(styleJs(e, sec.css)).append("}\n");
+                }
+            } else if (e.code != null) {
+                body.append("if(").append(matchJs(e)).append("){__when(").append(JSONObject.quote(e.runAt))
+                        .append(",function(){").append(scriptJs(e)).append("});}\n");
+            }
+        }
+        if (body.length() == 0) return null;
+        return "(function(){if(window.top!==window)return;var __u=location.href,__h=location.hostname;"
+                + "if(!/^https?:/.test(__u))return;\n" + prelude(true) + body + "})();";
+    }
+
+    /**
+     * Náhradní cesta pro starší WebView bez document-start skriptů: JavaScript k vložení po zobrazení
+     * stránky ({@code early}) nebo po jejím načtení.
      */
     String scriptsFor(String url, boolean early) {
         StringBuilder out = new StringBuilder();
@@ -82,48 +117,189 @@ final class Extensions {
             if (UserExt.CSS.equals(e.type)) {
                 String css = e.cssFor(url);
                 if (!css.isEmpty()) out.append(styleJs(e, css));
-            } else if (e.matches(url)) {
+            } else if (e.code != null && e.matches(url)) {
                 boolean idle = "document-idle".equals(e.runAt);
                 if (early == idle) continue;
-                if (e.code == null) continue;
-                out.append(scriptJs(e, e.req, e.code));
+                out.append(scriptJs(e));
             }
         }
-        return out.length() == 0 ? null : out.toString();
+        if (out.length() == 0) return null;
+        return "(function(){\n" + prelude(false) + out + "})();";
+    }
+
+    /** Společní pomocníci: přidání prvku, spuštění v pravou chvíli, GM_xmlhttpRequest. */
+    private String prelude(boolean nativeXhr) {
+        return "if(!window.__peki)Object.defineProperty(window,'__peki',{value:{},enumerable:false});\n"
+                + "function __add(el){var p=document.head||document.documentElement;if(p){p.appendChild(el);return;}"
+                + "new MutationObserver(function(m,o){var q=document.head||document.documentElement;if(q){o.disconnect();q.appendChild(el);}})"
+                + ".observe(document,{childList:true,subtree:true});}\n"
+                + "function __when(at,f){if(at==='document-start')f();else if(at==='document-idle'){if(document.readyState==='complete')f();"
+                + "else window.addEventListener('load',f);}else{if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',f);else f();}}\n"
+                + "var __gm=" + (nativeXhr ? "window.PekiGM" : "null") + ",__post=__gm&&__gm.postMessage?__gm.postMessage.bind(__gm):null,"
+                + "__json=JSON.stringify,__parse=JSON.parse,__cb={},__n=0;\n"
+                + "if(__post){__gm.addEventListener('message',function(ev){try{var r=__parse(ev.data);var f=__cb[r.id];if(f){delete __cb[r.id];f(r);}}catch(x){}});}\n"
+                + "function __xhr(d){var id=++__n;"
+                + "function ok(r){var o={status:r.status,statusText:r.statusText||'',responseText:r.body,response:r.body,finalUrl:r.url,readyState:4,"
+                + "responseHeaders:r.headers||''};if(d.responseType==='json'){try{o.response=__parse(r.body);}catch(x){}}"
+                + "d.onload&&d.onload(o);d.onloadend&&d.onloadend(o);}\n"
+                + "function bad(m){var o={error:m,status:0,readyState:4};d.onerror&&d.onerror(o);d.onloadend&&d.onloadend(o);}\n"
+                + "var url;try{url=new URL(d.url,location.href).href;}catch(x){bad('bad url');return {abort:function(){}};}\n"
+                + "if(__post){__cb[id]=function(r){if(r.error)bad(r.error);else ok(r);};"
+                + "__post(__json({t:" + JSONObject.quote(token) + ",id:id,method:d.method||'GET',url:url,headers:d.headers||{},"
+                + "data:d.data==null?null:String(d.data),anonymous:!!d.anonymous}));return {abort:function(){delete __cb[id];}};}\n"
+                + "fetch(url,{method:d.method||'GET',headers:d.headers||{},body:d.data,credentials:d.anonymous?'omit':'include'})"
+                + ".then(function(r){return r.text().then(function(t){ok({status:r.status,statusText:r.statusText,body:t,url:r.url});});})"
+                + ".catch(function(x){bad(String(x));});return {abort:function(){}};}\n";
     }
 
     private static String styleJs(UserExt e, String css) {
         return "(function(){var id='peki-style-" + e.id + "';var s=document.getElementById(id);"
-                + "if(!s){s=document.createElement('style');s.id=id;(document.head||document.documentElement).appendChild(s);}"
+                + "if(!s){s=document.createElement('style');s.id=id;__add(s);}"
                 + "s.textContent=" + JSONObject.quote(css) + ";})();\n";
     }
 
-    private static String scriptJs(UserExt e, String req, String code) {
+    private static String scriptJs(UserExt e) {
         String id = JSONObject.quote(e.id);
         String name = JSONObject.quote(e.name);
-        return "(function(){if(!window.__peki)window.__peki={};if(window.__peki[" + id + "])return;window.__peki[" + id + "]=1;\n"
+        return "(function(){if(window.__peki[" + id + "])return;window.__peki[" + id + "]=1;\n"
                 + "var GM_info={script:{name:" + name + ",version:" + JSONObject.quote(e.version) + "},scriptHandler:'PekiWeb',version:'1'};\n"
                 + "var __P='__peki_'+" + id + "+'_';\n"
                 + "function GM_getValue(k,d){try{var v=localStorage.getItem(__P+k);return v===null?d:JSON.parse(v);}catch(x){return d;}}\n"
                 + "function GM_setValue(k,v){try{localStorage.setItem(__P+k,JSON.stringify(v));}catch(x){}}\n"
                 + "function GM_deleteValue(k){try{localStorage.removeItem(__P+k);}catch(x){}}\n"
                 + "function GM_listValues(){var o=[];try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k.indexOf(__P)==0)o.push(k.substring(__P.length));}}catch(x){}return o;}\n"
-                + "function GM_addStyle(c){var s=document.createElement('style');s.textContent=c;(document.head||document.documentElement).appendChild(s);return s;}\n"
+                + "function GM_addStyle(c){var s=document.createElement('style');s.textContent=c;__add(s);return s;}\n"
+                + "function GM_addElement(a,b,c){var p=typeof a==='string'?null:a,t=p?b:a,at=p?c:b;var el=document.createElement(t);"
+                + "for(var k in (at||{}))if(k==='textContent')el.textContent=at[k];else el.setAttribute(k,at[k]);if(p)p.appendChild(el);else __add(el);return el;}\n"
                 + "function GM_openInTab(u){window.open(u,'_blank');}\n"
                 + "function GM_setClipboard(t){try{navigator.clipboard.writeText(t);}catch(x){}}\n"
                 + "function GM_log(){console.log.apply(console,arguments);}\n"
                 + "function GM_registerMenuCommand(){return 0;}function GM_unregisterMenuCommand(){}\n"
-                + "function GM_xmlhttpRequest(d){var h=d.headers||{};fetch(d.url,{method:d.method||'GET',headers:h,body:d.data,credentials:d.anonymous?'omit':'include'})"
-                + ".then(function(r){return r.text().then(function(t){var o={status:r.status,statusText:r.statusText,responseText:t,response:t,finalUrl:r.url,readyState:4,responseHeaders:''};"
-                + "if(d.responseType==='json'){try{o.response=JSON.parse(t);}catch(x){}}d.onload&&d.onload(o);d.onloadend&&d.onloadend(o);});})"
-                + ".catch(function(x){d.onerror&&d.onerror({error:String(x)});d.onloadend&&d.onloadend({});});return {abort:function(){}};}\n"
+                + "var GM_xmlhttpRequest=__xhr;\n"
                 + "var GM={info:GM_info,getValue:function(k,d){return Promise.resolve(GM_getValue(k,d));},setValue:function(k,v){GM_setValue(k,v);return Promise.resolve();},"
                 + "deleteValue:function(k){GM_deleteValue(k);return Promise.resolve();},listValues:function(){return Promise.resolve(GM_listValues());},"
-                + "addStyle:function(c){return Promise.resolve(GM_addStyle(c));},openInTab:GM_openInTab,setClipboard:GM_setClipboard,"
-                + "xmlHttpRequest:GM_xmlhttpRequest,registerMenuCommand:GM_registerMenuCommand};\n"
+                + "addStyle:function(c){return Promise.resolve(GM_addStyle(c));},addElement:GM_addElement,openInTab:GM_openInTab,setClipboard:GM_setClipboard,"
+                + "xmlHttpRequest:__xhr,registerMenuCommand:GM_registerMenuCommand};\n"
                 + "var unsafeWindow=window;\n"
-                + "try{\n" + (req != null ? req + "\n" : "") + code + "\n}catch(x){console.error('[" + e.name.replace("'", "").replace("\\", "") + "]',x);}\n"
+                + "try{\n" + (e.req != null ? e.req + "\n" : "") + e.code + "\n}catch(x){console.error('['+" + name + "+']',x);}\n"
                 + "})();\n";
+    }
+
+    /** Podmínka @match/@include/@exclude jako JavaScript nad proměnnou __u. */
+    private static String matchJs(UserExt e) {
+        StringBuilder b = new StringBuilder("(");
+        if (e.includeJs.isEmpty()) b.append("true");
+        for (int i = 0; i < e.includeJs.size(); i++) {
+            if (i > 0) b.append("||");
+            b.append("new RegExp(").append(JSONObject.quote(e.includeJs.get(i))).append(",'i').test(__u)");
+        }
+        b.append(")");
+        for (String x : e.excludeJs) b.append("&&!new RegExp(").append(JSONObject.quote(x)).append(",'i').test(__u)");
+        return b.toString();
+    }
+
+    /** Podmínka sekce stylu (@-moz-document) jako JavaScript nad __u a __h. */
+    private static String sectionCondJs(UserExt.Section s) {
+        if (s.conds.isEmpty()) return "true";
+        StringBuilder b = new StringBuilder();
+        for (String[] c : s.conds) {
+            if (b.length() > 0) b.append("||");
+            String v = JSONObject.quote(c[1]);
+            switch (c[0]) {
+                case "domain":
+                    b.append("(__h===").append(v).append("||__h.endsWith('.'+").append(v).append("))");
+                    break;
+                case "url":
+                    b.append("__u===").append(v);
+                    break;
+                case "url-prefix":
+                    b.append("__u.indexOf(").append(v).append(")===0");
+                    break;
+                default:
+                    b.append("(function(){try{return new RegExp('^(?:'+").append(v).append("+')$').test(__u);}catch(x){return false;}})()");
+            }
+        }
+        return b.toString();
+    }
+
+    // ------------------------------------------------------------------ GM_xmlhttpRequest přes aplikaci (bez omezení CORS)
+
+    /** Zpráva ze stránky → HTTP požadavek → odpověď zpět. {@code reply} se volá na hlavním vlákně. */
+    void gmRequest(String message, java.util.function.Consumer<String> reply) {
+        JSONObject in;
+        try {
+            in = new JSONObject(message);
+        } catch (JSONException ex) {
+            return;
+        }
+        if (!token.equals(in.optString("t"))) return;   // nepřišlo od našeho skriptu
+        int id = in.optInt("id");
+        gmPool.execute(() -> {
+            JSONObject out = new JSONObject();
+            HttpURLConnection c = null;
+            try {
+                out.put("id", id);
+                String url = in.getString("url");
+                if (!url.startsWith("http://") && !url.startsWith("https://")) throw new IOException("jen http/https");
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                c.setInstanceFollowRedirects(true);
+                c.setRequestMethod(in.optString("method", "GET").toUpperCase(java.util.Locale.ROOT));
+                JSONObject h = in.optJSONObject("headers");
+                if (h != null) {
+                    java.util.Iterator<String> it = h.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        c.setRequestProperty(k, h.optString(k));
+                    }
+                }
+                if (!in.optBoolean("anonymous")) {
+                    String cookie = android.webkit.CookieManager.getInstance().getCookie(url);
+                    if (cookie != null && c.getRequestProperty("Cookie") == null) c.setRequestProperty("Cookie", cookie);
+                }
+                String data = in.isNull("data") ? null : in.optString("data", null);
+                if (data != null) {
+                    c.setDoOutput(true);
+                    try (OutputStream os = c.getOutputStream()) {
+                        os.write(data.getBytes(StandardCharsets.UTF_8));
+                    }
+                }
+                int code = c.getResponseCode();
+                InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                String body = is == null ? "" : readAll(is);
+                if (is != null) is.close();
+                StringBuilder headers = new StringBuilder();
+                for (java.util.Map.Entry<String, List<String>> en : c.getHeaderFields().entrySet()) {
+                    if (en.getKey() == null) continue;
+                    for (String v : en.getValue()) headers.append(en.getKey()).append(": ").append(v).append("\r\n");
+                }
+                out.put("status", code);
+                out.put("statusText", c.getResponseMessage() == null ? "" : c.getResponseMessage());
+                out.put("body", body);
+                out.put("url", c.getURL().toString());
+                out.put("headers", headers.toString());
+            } catch (Exception ex) {
+                try {
+                    out.put("error", String.valueOf(ex.getMessage()));
+                } catch (JSONException ignored) {
+                }
+            } finally {
+                if (c != null) c.disconnect();
+            }
+            String json = out.toString();
+            main.post(() -> reply.accept(json));
+        });
+    }
+
+    private final ExecutorService gmPool = Executors.newFixedThreadPool(3);
+
+    private static String randomToken() {
+        byte[] b = new byte[16];
+        new java.security.SecureRandom().nextBytes(b);
+        StringBuilder s = new StringBuilder();
+        for (byte x : b) s.append(String.format("%02x", x));
+        return s.toString();
     }
 
     // ------------------------------------------------------------------ instalace
@@ -192,6 +368,7 @@ final class Extensions {
             else l.add(e);
             list = l;
             save();
+            changed();
             main.post(() -> cb.done(e, null));
         });
     }
@@ -227,6 +404,7 @@ final class Extensions {
     void setEnabled(UserExt e, boolean on) {
         e.enabled = on;
         save();
+        changed();
     }
 
     void remove(UserExt e) {
@@ -237,6 +415,7 @@ final class Extensions {
         new File(dir, e.id + ".req.js").delete();
         new File(dir, e.id + ".css").delete();
         save();
+        changed();
     }
 
     // ------------------------------------------------------------------ aktualizace
@@ -285,6 +464,7 @@ final class Extensions {
                 }
             }
             save();
+            if (n > 0) changed();
             prefs.edit().putLong("checked", System.currentTimeMillis()).apply();
             busy = false;
             int count = n;

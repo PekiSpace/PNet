@@ -48,6 +48,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.webkit.ScriptHandler;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
 import java.io.ByteArrayInputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
@@ -76,6 +80,8 @@ public class BrowserActivity extends Activity {
         String pending;     // obnovený panel se načte až při prvním zobrazení
         volatile String pageHost;   // pro blokování (čte se mimo hlavní vlákno)
         final AtomicInteger blocked = new AtomicInteger();
+        ScriptHandler docScript;    // skripty a styly vkládané na začátek dokumentu
+        int extVersion = -1;
 
         String url() {
             return pending != null ? pending : web.getUrl();
@@ -308,6 +314,14 @@ public class BrowserActivity extends Activity {
 
         w.setWebViewClient(new Client(t));
         w.setWebChromeClient(new Chrome(t));
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            // GM_xmlhttpRequest z uživatelských skriptů jde přes aplikaci (bez omezení CORS)
+            WebViewCompat.addWebMessageListener(w, "PekiGM", java.util.Collections.singleton("*"),
+                    (view, message, origin, isMainFrame, reply) -> {
+                        if (message.getData() != null) extensions.gmRequest(message.getData(), reply::postMessage);
+                    });
+        }
+        syncScripts(t);
         w.setDownloadListener((dlUrl, ua, disposition, mime, length) -> download(dlUrl, ua, disposition, mime));
         w.setOnScrollChangeListener((v, x, y, ox, oy) -> {
             if (t == current) onPageScroll(y, y - oy);
@@ -466,14 +480,30 @@ public class BrowserActivity extends Activity {
             if (isFinishing()) return;
             if (p == null) Toast.makeText(this, err, Toast.LENGTH_LONG).show();
             else ExtensionsActivity.confirmInstall(this, p, () -> {
+                for (Tab x : tabs) syncScripts(x);
                 if (!isHome(current)) current.web.reload();
             });
         });
         return true;
     }
 
-    /** Vloží do stránky skripty a styly, které na ni patří. */
+    private static final boolean DOC_START = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+
+    /** Zaregistruje v panelu aktuální sadu skriptů a stylů (spustí se od dalšího načtení stránky). */
+    private void syncScripts(Tab t) {
+        if (!DOC_START || t.extVersion == extensions.version()) return;
+        if (t.docScript != null) {
+            t.docScript.remove();
+            t.docScript = null;
+        }
+        String js = extensions.documentStartScript();
+        if (js != null) t.docScript = WebViewCompat.addDocumentStartJavaScript(t.web, js, java.util.Collections.singleton("*"));
+        t.extVersion = extensions.version();
+    }
+
+    /** Náhradní cesta pro starší WebView: vloží skripty a styly po zobrazení / načtení stránky. */
     private void inject(WebView view, String url, boolean early) {
+        if (DOC_START) return;   // o vše se stará skript registrovaný v syncScripts()
         String js = extensions.scriptsFor(url, early);
         if (js != null) view.evaluateJavascript(js, null);
     }
@@ -1089,6 +1119,7 @@ public class BrowserActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (current != null) current.web.onResume();
+        for (Tab t : tabs) syncScripts(t);   // po návratu z obrazovky Rozšíření
     }
 
     @Override

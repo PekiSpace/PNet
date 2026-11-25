@@ -31,6 +31,8 @@ final class UserExt {
 
     final List<Pattern> include = new ArrayList<>();
     final List<Pattern> exclude = new ArrayList<>();
+    final List<String> includeJs = new ArrayList<>();   // stejné vzory jako regulární výrazy pro JavaScript
+    final List<String> excludeJs = new ArrayList<>();
     final List<String> requires = new ArrayList<>();
     final List<String> matchText = new ArrayList<>();   // pro zobrazení v seznamu
 
@@ -72,22 +74,22 @@ final class UserExt {
                     if (e.description.isEmpty()) e.description = val;
                     break;
                 case "match":
-                    Pattern m = matchPattern(val);
+                    String m = matchPattern(val);
                     if (m != null) {
-                        e.include.add(m);
+                        e.addPattern(true, m);
                         e.matchText.add(val);
                     }
                     break;
                 case "include":
-                    e.include.add(glob(val));
+                    e.addPattern(true, glob(val));
                     e.matchText.add(val);
                     break;
                 case "exclude":
-                    e.exclude.add(glob(val));
+                    e.addPattern(false, glob(val));
                     break;
                 case "exclude-match":
-                    Pattern x = matchPattern(val);
-                    if (x != null) e.exclude.add(x);
+                    String x = matchPattern(val);
+                    if (x != null) e.addPattern(false, x);
                     break;
                 case "run-at":
                     e.runAt = val;
@@ -115,9 +117,21 @@ final class UserExt {
         return false;
     }
 
+    /** Přidá vzor (regulární výraz platný v Javě i v JavaScriptu, bez rozlišení velikosti písmen). */
+    private void addPattern(boolean inc, String re) {
+        Pattern p;
+        try {
+            p = Pattern.compile(re, Pattern.CASE_INSENSITIVE);
+        } catch (Exception ex) {
+            return;
+        }
+        (inc ? include : exclude).add(p);
+        (inc ? includeJs : excludeJs).add(re);
+    }
+
     /** Vzor @match: scheme://host/cesta s hvězdičkami, nebo &lt;all_urls&gt;. */
-    static Pattern matchPattern(String p) {
-        if (p.equals("<all_urls>")) return Pattern.compile("^https?://");
+    static String matchPattern(String p) {
+        if (p.equals("<all_urls>")) return "^https?://";
         int sep = p.indexOf("://");
         if (sep < 0) return null;
         String scheme = p.substring(0, sep);
@@ -126,25 +140,31 @@ final class UserExt {
         String host = slash < 0 ? rest : rest.substring(0, slash);
         String path = slash < 0 ? "/*" : rest.substring(slash);
         StringBuilder re = new StringBuilder("^");
-        re.append(scheme.equals("*") ? "https?" : Pattern.quote(scheme)).append("://");
+        re.append(scheme.equals("*") ? "https?" : quote(scheme)).append("://");
         if (host.equals("*")) re.append("[^/]*");
-        else if (host.startsWith("*.")) re.append("(?:[^/]*\\.)?").append(Pattern.quote(host.substring(2)));
-        else re.append(Pattern.quote(host));
+        else if (host.startsWith("*.")) re.append("(?:[^/]*\\.)?").append(quote(host.substring(2)));
+        else re.append(quote(host));
         re.append("(?::\\d+)?");
         re.append(wild(path)).append('$');
-        return Pattern.compile(re.toString(), Pattern.CASE_INSENSITIVE);
+        return re.toString();
     }
 
     /** Vzor @include: glob s * (nebo /regex/). */
-    static Pattern glob(String g) {
-        if (g.length() > 2 && g.startsWith("/") && g.endsWith("/")) {
-            try {
-                return Pattern.compile(g.substring(1, g.length() - 1), Pattern.CASE_INSENSITIVE);
-            } catch (Exception ignored) {
-            }
+    static String glob(String g) {
+        if (g.length() > 2 && g.startsWith("/") && g.endsWith("/")) return g.substring(1, g.length() - 1);
+        if (g.equals("*")) return "^https?://";
+        return "^" + wild(g) + "$";
+    }
+
+    /** Escapování znaků regulárního výrazu – funguje v Javě i v JavaScriptu (na rozdíl od \\Q…\\E). */
+    static String quote(String s) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ("\\^$.|?*+()[]{}/-".indexOf(c) >= 0) b.append('\\');
+            b.append(c);
         }
-        if (g.equals("*")) return Pattern.compile("^https?://");
-        return Pattern.compile("^" + wild(g) + "$", Pattern.CASE_INSENSITIVE);
+        return b.toString();
     }
 
     private static String wild(String s) {
@@ -152,7 +172,7 @@ final class UserExt {
         String[] parts = s.split("\\*", -1);
         for (int i = 0; i < parts.length; i++) {
             if (i > 0) b.append(".*");
-            if (!parts[i].isEmpty()) b.append(Pattern.quote(parts[i]));
+            if (!parts[i].isEmpty()) b.append(quote(parts[i]));
         }
         return b.toString();
     }
