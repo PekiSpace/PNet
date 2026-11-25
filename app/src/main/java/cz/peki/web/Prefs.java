@@ -18,7 +18,7 @@ final class Prefs {
     static final String DESKTOP = "desktop";
     static final String RESTORE_TABS = "restore_tabs";
     static final String AUTOFILL = "autofill";
-    static final String WEBAUTHN = "webauthn";
+    static final String WEBAUTHN = "security_key";
 
     /** Vyhledávače: klíč, název, adresa (dotaz se přidá na konec). */
     static final String[][] ENGINES = {

@@ -83,6 +83,7 @@ public class BrowserActivity extends Activity {
         ScriptHandler docScript;    // skripty a styly vkládané na začátek dokumentu
         int extVersion = -1;
         ScriptHandler filterScript; // skrývání prvků a skriptlety uBO
+        ScriptHandler keyScript;    // vlastní WebAuthn (bezpečnostní klíč)
         int filterVersion = -1;
 
         String url() {
@@ -97,6 +98,7 @@ public class BrowserActivity extends Activity {
     private HistoryDb history;
     private Filters filters;
     private Extensions extensions;
+    private WebAuthn webAuthn;
     private String mobileUa;
     private String desktopUa;
 
@@ -135,6 +137,7 @@ public class BrowserActivity extends Activity {
             for (Tab t : tabs) syncScripts(t);
         });
         extensions = Extensions.get(this);
+        webAuthn = new WebAuthn(this);
         extensions.updateIfOld();
         initUserAgents();
         buildUi();
@@ -357,6 +360,15 @@ public class BrowserActivity extends Activity {
                     });
         }
         w.addJavascriptInterface(filters.bridge, "PekiCos");
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            // bezpečnostní klíč: původ stránky (origin) dodává WebView, stránka ho nemůže podvrhnout
+            WebViewCompat.addWebMessageListener(w, "PekiKey", java.util.Collections.singleton("*"),
+                    (view, message, origin, isMainFrame, reply) -> {
+                        if (message.getData() != null && Prefs.webauthn(this)) {
+                            webAuthn.onMessage(message.getData(), origin.toString(), isMainFrame, reply::postMessage);
+                        }
+                    });
+        }
         syncScripts(t);
         w.setDownloadListener((dlUrl, ua, disposition, mime, length) -> download(dlUrl, ua, disposition, mime));
         w.setOnScrollChangeListener((v, x, y, ox, oy) -> {
@@ -662,13 +674,18 @@ public class BrowserActivity extends Activity {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             androidx.webkit.WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, Prefs.darkWeb(this));
         }
-        // přihlášení bezpečnostním klíčem / passkey (WebAuthn) pro libovolný web – jako prohlížeč
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
-            int want = Prefs.webauthn(this) ? androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER
-                    : androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_NONE;
-            if (androidx.webkit.WebSettingsCompat.getWebAuthenticationSupport(s) != want) {
-                androidx.webkit.WebSettingsCompat.setWebAuthenticationSupport(s, want);
-            }
+        // WebAuthn ve WebView vypnutý: Credential Manager cizí weby běžnému prohlížeči nepustí (SecurityException).
+        // Místo něj vlastní implementace – assets/webauthn.js + WebAuthn.java (klíč přes NFC/USB).
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)
+                && androidx.webkit.WebSettingsCompat.getWebAuthenticationSupport(s) != androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_NONE) {
+            androidx.webkit.WebSettingsCompat.setWebAuthenticationSupport(s, androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_NONE);
+        }
+        boolean key = Prefs.webauthn(this) && DOC_START && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
+        if (key && t.keyScript == null) {
+            t.keyScript = WebViewCompat.addDocumentStartJavaScript(t.web, webAuthn.polyfill(), java.util.Collections.singleton("*"));
+        } else if (!key && t.keyScript != null) {
+            t.keyScript.remove();
+            t.keyScript = null;
         }
         // vyplňování ze správce hesel (systémová služba automatického vyplňování)
         t.web.setImportantForAutofill(Prefs.autofill(this) ? View.IMPORTANT_FOR_AUTOFILL_YES
@@ -1306,6 +1323,7 @@ public class BrowserActivity extends Activity {
         saveSession();
         CookieManager.getInstance().flush();
         if (current != null) current.web.onPause();
+        webAuthn.onPause();
     }
 
     @Override
@@ -1313,6 +1331,7 @@ public class BrowserActivity extends Activity {
         super.onResume();
         if (current != null) current.web.onResume();
         for (Tab t : tabs) syncScripts(t);   // po návratu z obrazovky Rozšíření
+        webAuthn.onResume();
         loadPrefs();                         // po návratu z Nastavení
         for (Tab t : tabs) applySettings(t);
     }

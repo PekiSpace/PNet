@@ -3,8 +3,8 @@ plugins {
 }
 
 /** Verze aplikace: číslo sestavení a název, který se objeví i v názvu APK. */
-val appVersionCode = 10
-val appVersionName = "0.8.1"
+val appVersionCode = 11
+val appVersionName = "0.9"
 
 // APK vznikne jako PekiWeb-<verze>-<typ>.apk
 the<BasePluginExtension>().archivesName.set("PekiWeb-$appVersionName")
@@ -54,6 +54,4 @@ android {
 dependencies {
     // skripty na začátku dokumentu (document-start) a GM_xmlhttpRequest přes aplikaci
     implementation("androidx.webkit:webkit:1.18.0")
-    // Credential Manager – WebView přes něj obsluhuje bezpečnostní klíče a passkey (bez knihoven Google Play)
-    implementation("androidx.credentials:credentials:1.5.0")
 }
