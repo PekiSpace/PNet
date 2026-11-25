@@ -9,20 +9,25 @@ import android.util.Base64;
 
 import org.json.JSONObject;
 import org.mozilla.geckoview.GeckoRuntime;
+import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.WebExtension;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Vestavěné rozšíření PBrowseru (assets/pbhelper): čtečka, hledání videí, obraz v obraze, ikony webů,
- * videa a reklamy na X. Aplikace s ním mluví přes native messaging (port „pbrowser“).
+ * videa a reklamy na X. Aplikace s ním mluví přes native messaging „pbrowser“:
+ * se stránkou v každém panelu zvlášť (příkazy), s pozadím jedním spojením (ikony webů).
  */
 final class Helper {
     static final String ID = "pbrowser@peki.cz";
     private static final String URI = "resource://android/assets/pbhelper/";
+    private static final String APP = "pbrowser";
 
     interface Result {
         void done(Object value);
@@ -40,31 +45,58 @@ final class Helper {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Map<Integer, Result> pending = new HashMap<>();
     private int nextId = 1;
-    private WebExtension.Port port;
+    private WebExtension ext;
     private String error;
+    /** Spojení se stránkou v panelu (vzniká při každém načtení stránky). */
+    private final Map<GeckoSession, WebExtension.Port> ports = new HashMap<>();
+    /** Panely, které vznikly dřív, než se rozšíření načetlo. */
+    private final Set<GeckoSession> waiting = new HashSet<>();
 
     private Helper(Context c) {
         ctx = c;
     }
 
     void start(GeckoRuntime runtime) {
-        runtime.getWebExtensionController().ensureBuiltIn(URI, ID).accept(ext -> {
-            if (ext == null) return;
-            ext.setMessageDelegate(new WebExtension.MessageDelegate() {
+        runtime.getWebExtensionController().ensureBuiltIn(URI, ID).accept(e -> {
+            if (e == null) return;
+            ext = e;
+            // pozadí: ikony webů
+            e.setMessageDelegate(new WebExtension.MessageDelegate() {
                 @Override
                 public void onConnect(WebExtension.Port p) {
-                    port = p;
                     p.setDelegate(portDelegate);
                 }
-            }, "pbrowser");
+            }, APP);
             // i v anonymních panelech (čtečka, videa); ikony se tam neukládají
-            runtime.getWebExtensionController().setAllowedInPrivateBrowsing(ext, true);
+            runtime.getWebExtensionController().setAllowedInPrivateBrowsing(e, true);
+            for (GeckoSession s : waiting) attach(s);
+            waiting.clear();
         }, e -> error = String.valueOf(e));
     }
 
     /** Proč se pomocník nenačetl (nebo null). */
     String error() {
         return error;
+    }
+
+    /** Panel bude přijímat spojení ze svých stránek. Volat hned po vytvoření session. */
+    void attach(GeckoSession s) {
+        if (ext == null) {
+            waiting.add(s);
+            return;
+        }
+        s.getWebExtensionController().setMessageDelegate(ext, new WebExtension.MessageDelegate() {
+            @Override
+            public void onConnect(WebExtension.Port p) {
+                ports.put(s, p);
+                p.setDelegate(portDelegate);
+            }
+        }, APP);
+    }
+
+    void detach(GeckoSession s) {
+        waiting.remove(s);
+        ports.remove(s);
     }
 
     private final WebExtension.PortDelegate portDelegate = new WebExtension.PortDelegate() {
@@ -83,16 +115,21 @@ final class Helper {
 
         @Override
         public void onDisconnect(WebExtension.Port p) {
-            if (port == p) port = null;
-            for (Result r : pending.values()) r.done(null);
-            pending.clear();
+            ports.values().remove(p);
         }
     };
 
-    /** Příkaz pro stránku v aktivním panelu (reader, videos, videoAt, pip). */
-    void request(JSONObject msg, Result done) {
+    /** Příkaz pro stránku v panelu (reader, videos, videoAt, pip). Výsledek null = stránka neodpověděla. */
+    void request(GeckoSession s, JSONObject msg, Result done) {
+        WebExtension.Port port = s == null ? null : ports.get(s);
         if (port == null) {
-            done.done(null);
+            JSONObject err = new JSONObject();
+            try {
+                err.put("error", error != null ? "vestavěné rozšíření se nenačetlo: " + error
+                        : "stránka ještě není připojená – zkus to za chvíli nebo ji obnov");
+            } catch (Exception ignored) {
+            }
+            done.done(err);
             return;
         }
         int id = nextId++;
@@ -106,16 +143,22 @@ final class Helper {
         main.postDelayed(() -> {
             Result r = pending.remove(id);
             if (r != null) r.done(null);
-        }, 8000);
+        }, 10000);
     }
 
-    void request(String cmd, Result done) {
+    void request(GeckoSession s, String cmd, Result done) {
         JSONObject m = new JSONObject();
         try {
             m.put("cmd", cmd);
         } catch (Exception ignored) {
         }
-        request(m, done);
+        request(s, m, done);
+    }
+
+    /** Chybová zpráva z výsledku (nebo null). */
+    static String errorOf(Object r) {
+        if (r instanceof JSONObject && ((JSONObject) r).has("error")) return ((JSONObject) r).optString("error");
+        return null;
     }
 
     private void saveIcon(String host, String dataUrl) {

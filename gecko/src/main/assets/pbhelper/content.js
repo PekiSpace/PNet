@@ -1,4 +1,5 @@
 // PBrowser – vestavěný pomocník (ve stránce): čtečka, videa, obraz v obraze, ikona webu.
+// S aplikací mluví přímo (native messaging z obsahu) – každý panel má vlastní spojení.
 "use strict";
 (function () {
   if (window.__pbHelper) return;
@@ -41,13 +42,9 @@
   }
 
   function reader() {
-    try {
-      const a = new Readability(document.cloneNode(true)).parse();
-      if (!a) return null;
-      return { title: a.title, byline: a.byline, siteName: a.siteName, content: a.content };
-    } catch (e) {
-      return null;
-    }
+    const a = new Readability(document.cloneNode(true)).parse();
+    if (!a) return null;
+    return { title: a.title || "", byline: a.byline || "", siteName: a.siteName || "", content: a.content || "" };
   }
 
   function domVideos() {
@@ -66,12 +63,38 @@
     return out;
   }
 
-  function videoAt() {
+  /** Videa z dat X, která si pozadí poznamenalo pro tenhle panel (nejnovější první). */
+  async function xVideos() {
+    try {
+      const r = await browser.runtime.sendMessage({ type: "xvideos" });
+      return r || { has: false, list: [] };
+    } catch (e) {
+      return { has: false, list: [] };
+    }
+  }
+
+  async function videos() {
+    const x = await xVideos();
+    const out = [], seen = new Set();
+    for (const v of x.list) if (!seen.has(v.url)) { seen.add(v.url); out.push(v); }
+    for (const v of domVideos()) if (!seen.has(v.url)) { seen.add(v.url); out.push(v); }
+    return out;
+  }
+
+  async function videoAt() {
     const v = videoUnderPress();
-    if (!v) return { found: false };
+    const x = await xVideos();
+    if (!v) return { found: false, hasX: x.has, x: [] };
     window.__pbPip = v;
     const src = v.currentSrc || v.src || "";
-    return { found: true, src: /^https?:/.test(src) ? src : "", tweet: tweetOf(v) };
+    const tweet = tweetOf(v);
+    return {
+      found: true,
+      src: /^https?:/.test(src) ? src : "",
+      tweet: tweet,
+      hasX: x.has,
+      x: tweet ? x.list.filter((e) => e.tweet === tweet) : []
+    };
   }
 
   /** Video na celou obrazovku (aplikace pak přepne do okénka). */
@@ -88,17 +111,55 @@
     return { found: true, w: best.videoWidth, h: best.videoHeight };
   }
 
-  browser.runtime.onMessage.addListener((msg) => {
-    if (!msg || !msg.cmd) return;
+  async function handle(msg) {
     switch (msg.cmd) {
-      case "reader": return Promise.resolve(reader());
-      case "videos": return Promise.resolve(domVideos());
-      case "videoAt": return Promise.resolve(videoAt());
-      case "pip": return Promise.resolve(pip(!!msg.marked));
+      case "reader": return reader();
+      case "videos": return await videos();
+      case "videoAt": return await videoAt();
+      case "pip": return pip(!!msg.marked);
+      default: return { error: "neznámý příkaz " + msg.cmd };
     }
-  });
+  }
 
-  // ikona webu (stáhne ji pozadí jednou za spuštění pro každý web)
+  // ------------------------------------------------------------------ spojení s aplikací
+
+  let port = null, tries = 0;
+
+  function connect() {
+    try {
+      port = browser.runtime.connectNative("pbrowser");
+    } catch (e) {
+      port = null;
+      retry();
+      return;
+    }
+    port.onMessage.addListener(async (msg) => {
+      if (!msg || msg.id === undefined) return;
+      let result = null;
+      try {
+        result = await handle(msg);
+      } catch (e) {
+        result = { error: String(e) };
+      }
+      try {
+        if (port) port.postMessage({ id: msg.id, result: result });
+      } catch (e) {}
+    });
+    port.onDisconnect.addListener(() => {
+      port = null;
+      retry();
+    });
+  }
+
+  function retry() {
+    if (++tries <= 10) setTimeout(connect, 1000);
+  }
+
+  if (window.top === window) connect();
+
+  // ------------------------------------------------------------------ ikona webu
+
+  // stáhne ji pozadí jednou za spuštění pro každý web
   function sendIcon() {
     if (window.top !== window || !/^https?:$/.test(location.protocol)) return;
     const hrefs = [], sized = [];

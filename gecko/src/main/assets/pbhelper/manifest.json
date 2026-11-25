@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "PBrowser",
-  "version": "1.0",
+  "version": "1.1",
   "description": "Vestavěný pomocník PBrowseru: čtečka, videa, ikony webů, opravy pro X.",
   "browser_specific_settings": {
     "gecko": {
@@ -21,6 +21,7 @@
   ],
   "permissions": [
     "nativeMessaging",
+    "nativeMessagingFromContent",
     "geckoViewAddons",
     "tabs",
     "webRequest",

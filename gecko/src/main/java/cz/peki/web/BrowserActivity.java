@@ -399,6 +399,7 @@ public class BrowserActivity extends Activity {
         });
         s.setMediaSessionDelegate(new Media(t));
         s.setSelectionActionDelegate(new BasicSelectionActionDelegate(this));
+        helper.attach(s);       // čtečka, videa, obraz v obraze
         t.session = s;
         return s;
     }
@@ -483,6 +484,7 @@ public class BrowserActivity extends Activity {
             }
         }
         if (t.session != null) {
+            helper.detach(t.session);
             try {
                 if (t.session.isOpen()) t.session.stop();
                 t.session.close();
@@ -1428,21 +1430,16 @@ public class BrowserActivity extends Activity {
 
     private void openReader() {
         Tab t = current;
-        helper.request("reader", r -> {
-            if (!(r instanceof JSONObject) || ((JSONObject) r).optString("content").length() < 200) {
-                Toast.makeText(this, helperError("Tady čtečka nenašla článek"), Toast.LENGTH_SHORT).show();
+        helper.request(t.session, "reader", r -> {
+            String err = Helper.errorOf(r);
+            if (err != null || !(r instanceof JSONObject) || ((JSONObject) r).optString("content").length() < 200) {
+                Toast.makeText(this, err != null ? "Čtečka: " + err : "Tady čtečka nenašla článek", Toast.LENGTH_LONG).show();
                 return;
             }
             ReaderActivity.article = (JSONObject) r;
             ReaderActivity.pageUrl = t.url();
             startActivityForResult(new Intent(this, ReaderActivity.class), REQ_READER);
         });
-    }
-
-    /** Text chyby, když vestavěný pomocník neběží (jinak výchozí text). */
-    private String helperError(String fallback) {
-        String e = helper.error();
-        return e != null ? "Vestavěné rozšíření se nenačetlo: " + e : fallback;
     }
 
     /** Zástupce webu na ploše (s ikonou webu, nebo s písmenem). */
@@ -1553,7 +1550,12 @@ public class BrowserActivity extends Activity {
 
     /** Video pod prstem: na X podle příspěvku z dat timeline, jinde přímo jeho adresa. */
     private void downloadVideoAt(Tab t, String src) {
-        helper.request("videoAt", r -> {
+        helper.request(t.session, "videoAt", r -> {
+            String err = Helper.errorOf(r);
+            if (err != null) {
+                Toast.makeText(this, "Video: " + err, Toast.LENGTH_LONG).show();
+                return;
+            }
             JSONObject o = r instanceof JSONObject ? (JSONObject) r : new JSONObject();
             JSONArray xs = o.optJSONArray("x");
             String s = o.optString("src", "");
@@ -1579,7 +1581,12 @@ public class BrowserActivity extends Activity {
     /** Najde videa na stránce (na X z dat timeline, jinde z prvků video) a nabídne stažení. */
     private void findVideos() {
         Tab t = current;
-        helper.request("videos", result -> {
+        helper.request(t.session, "videos", result -> {
+            String err = Helper.errorOf(result);
+            if (err != null) {
+                Toast.makeText(this, "Video: " + err, Toast.LENGTH_LONG).show();
+                return;
+            }
             List<JSONObject> videos = new ArrayList<>();
             if (result instanceof JSONArray) {
                 JSONArray a = (JSONArray) result;
@@ -1590,8 +1597,8 @@ public class BrowserActivity extends Activity {
             }
             if (videos.isEmpty()) {
                 boolean x = t.pageHost != null && (t.pageHost.endsWith("x.com") || t.pageHost.endsWith("twitter.com"));
-                Toast.makeText(this, helperError(x ? "Zatím žádné video – otevři příspěvek s videem (nebo stránku obnov)"
-                        : "Na stránce není video ke stažení"), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, x ? "Zatím žádné video – otevři příspěvek s videem (nebo stránku obnov)"
+                        : "Na stránce není video ke stažení", Toast.LENGTH_LONG).show();
                 return;
             }
             String[] labels = new String[videos.size()];
@@ -2017,6 +2024,7 @@ public class BrowserActivity extends Activity {
     /** Proces se stránkou spadl nebo ho systém ukončil – panel dostane novou session. */
     private void recover(Tab tab) {
         GeckoSession old = tab.session;
+        if (old != null) helper.detach(old);
         if (view.getSession() == old) view.releaseSession();
         tab.session = null;
         try {
@@ -3004,10 +3012,11 @@ public class BrowserActivity extends Activity {
             msg.put("marked", marked);
         } catch (Exception ignored) {
         }
-        helper.request(msg, r -> {
+        helper.request(current != null ? current.session : null, msg, r -> {
+            String err = Helper.errorOf(r);
             JSONObject o = r instanceof JSONObject ? (JSONObject) r : null;
-            if (o == null || !o.optBoolean("found")) {
-                Toast.makeText(this, helperError("Na stránce není video"), Toast.LENGTH_SHORT).show();
+            if (err != null || o == null || !o.optBoolean("found")) {
+                Toast.makeText(this, err != null ? "Obraz v obraze: " + err : "Na stránce není video", Toast.LENGTH_SHORT).show();
                 return;
             }
             int w = o.optInt("w"), h = o.optInt("h");

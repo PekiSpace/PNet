@@ -29,53 +29,8 @@ function send(msg) {
   }
 }
 
-async function activeTab() {
-  const tabs = await browser.tabs.query({ active: true });
-  return tabs.length ? tabs[0] : null;
-}
-
-async function onNative(msg) {
-  let result = null;
-  try {
-    const tab = await activeTab();
-    if (!tab) throw new Error("žádný panel");
-    switch (msg.cmd) {
-      case "reader":
-      case "pip":
-        result = await browser.tabs.sendMessage(tab.id, msg);
-        break;
-      case "videos": {
-        const dom = (await browser.tabs.sendMessage(tab.id, msg).catch(() => [])) || [];
-        const out = [], seen = new Set();
-        const x = xstore.get(tab.id);
-        if (x) {
-          for (let i = x.order.length - 1; i >= 0; i--) {
-            const v = x.store[x.order[i]];
-            if (v && !seen.has(v.url)) { seen.add(v.url); out.push(v); }
-          }
-        }
-        for (const v of dom) if (!seen.has(v.url)) { seen.add(v.url); out.push(v); }
-        result = out;
-        break;
-      }
-      case "videoAt": {
-        result = (await browser.tabs.sendMessage(tab.id, msg).catch(() => null)) || {};
-        const x = xstore.get(tab.id);
-        result.hasX = !!x;
-        result.x = [];
-        if (x && result.tweet) {
-          for (const k of x.order) if (x.store[k].tweet === result.tweet) result.x.push(x.store[k]);
-        }
-        break;
-      }
-      default:
-        result = { error: "neznámý příkaz" };
-    }
-  } catch (e) {
-    result = { error: String(e) };
-  }
-  send({ id: msg.id, result: result });
-}
+// příkazy z aplikace teď jdou přímo do stránky (content.js); pozadí posílá jen ikony
+function onNative(msg) {}
 
 // ------------------------------------------------------------------ X / Twitter
 
@@ -197,7 +152,15 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
 const iconDone = new Set();
 
 browser.runtime.onMessage.addListener((m, sender) => {
-  if (!m || m.type !== "icon" || !sender.tab || sender.tab.incognito) return;
+  if (!m || !sender.tab) return;
+  if (m.type === "xvideos") {
+    // videa z dat X pro panel, ze kterého se ptá stránka (nejnovější první)
+    const x = xstore.get(sender.tab.id);
+    const list = [];
+    if (x) for (let i = x.order.length - 1; i >= 0; i--) list.push(x.store[x.order[i]]);
+    return Promise.resolve({ has: !!x, list: list });
+  }
+  if (m.type !== "icon" || sender.tab.incognito) return;
   if (!m.host || iconDone.has(m.host)) return;
   iconDone.add(m.host);
   fetchIcon(m.hrefs || [], m.host);
