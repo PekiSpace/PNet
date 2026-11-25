@@ -48,8 +48,13 @@ jobs:
           VER=$(grep -oP 'appVersionName = "\K[^"]+' app/build.gradle.kts)
           cp "$(ls app/build/outputs/apk/release/*.apk | head -1)" "PekiWeb-$VER.apk"
           TAG="v$VER"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "PekiWeb-$VER.apk" --clobber
-          else
-            gh release create "$TAG" "PekiWeb-$VER.apk" --title "PekiWeb $VER" --notes "Sestaveno z ${GITHUB_SHA::7}."
-          fi
+          # GitHub občas vrátí 5xx – zkusit víckrát; koncept po nepovedeném běhu zveřejnit
+          for i in 1 2 3 4; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "PekiWeb-$VER.apk" --clobber && gh release edit "$TAG" --draft=false && exit 0
+            else
+              gh release create "$TAG" "PekiWeb-$VER.apk" --title "PekiWeb $VER" --notes "Sestaveno z ${GITHUB_SHA::7}." && exit 0
+            fi
+            sleep 20
+          done
+          exit 1
