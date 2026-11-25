@@ -258,8 +258,6 @@ public class SettingsActivity extends Activity {
         note(c, service ? "Služba automatického vyplňování je zapnutá. Nabídka se ukáže po klepnutí do pole; jinak menu → Vyplnit přihlášení."
                 : "Služba automatického vyplňování není nastavená. Vyber svůj správce hesel v nastavení Androidu.");
         button(c, "Nastavení automatického vyplňování v Androidu", false, this::openAutofillSettings);
-        toggle(c, "Přihlášení bezpečnostním klíčem", Prefs.webauthn(this), v -> put(Prefs.WEBAUTHN, v));
-        note(c, "Klíč FIDO2 (YubiKey apod.) přes NFC nebo USB. PekiWeb s klíčem mluví sám, bez Googlu; umí i PIN klíče. Passkey uložené v telefonu nebo ve správci hesel tudy nejdou. Platí pro nově otevřené stránky.");
 
         c = card("Mazání dat");
         button(c, "Vymazat historii", false, () -> confirm("Smazat celou historii?", () -> {

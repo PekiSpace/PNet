@@ -9,7 +9,6 @@ Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložení
 - rozšíření: uživatelské skripty (.user.js, Greasemonkey/Tampermonkey) a styly (.user.css, Stylus/UserStyles.world) – instalace klepnutím na odkaz nebo ze souboru, @require knihovny, samočinné aktualizace jednou denně, základní GM_* API. @run-at se dodržuje včetně document-start, GM_xmlhttpRequest jde přes aplikaci (bez omezení CORS); styly s preprocesorem Stylus/Less zatím nejdou
 - nastavení ve stylu Pekey: vyhledávač (DuckDuckGo, Startpage, Brave, Seznam, Qwant, Ecosia, Bing), návrhy, obnova panelů, historie, cookies třetích stran, mazání dat, schovávání lišty, tah mezi panely, velikost písma, tmavé weby, JavaScript, vyskakovací okna, verze pro počítač, výchozí prohlížeč
 - vestavěné opravy (`assets/pekiweb-filters.txt`): mj. sponzorované příspěvky na X
-- přihlášení bezpečnostním klíčem FIDO2 přes NFC nebo USB: vlastní implementace WebAuthn (CTAP2 včetně PINu klíče, rozšíření appid) – bez Google Play a Credential Manageru, který běžným prohlížečům cizí weby nepustí
 - vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování)
 - historie (hledání, mazání po jedné i celá), otevřené panely se pamatují a načítají se až při zobrazení
 - menu: vpřed, obnovit, nový panel, historie, najít na stránce, verze pro počítač, sdílet, otevřít v jiné aplikaci, zavřít panel
@@ -17,7 +16,7 @@ Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložení
 - video na celou obrazovku, nahrávání souborů do formulářů
 - lze nastavit jako výchozí prohlížeč
 
-Soukromí: oprávnění jen INTERNET a NFC (bezpečnostní klíč) – pro stránky, které otevřeš, a stahování seznamů filtrů a rozšíření z adres, které sám přidáš. Žádná telemetrie, WebView má vypnuté odesílání statistik i Safe Browsing, cookies třetích stran jsou blokované, kamera / mikrofon / poloha se webům nepovolují. Historie je jen v telefonu.
+Soukromí: jediné oprávnění je INTERNET – pro stránky, které otevřeš, a stahování seznamů filtrů a rozšíření z adres, které sám přidáš. Žádná telemetrie, WebView má vypnuté odesílání statistik i Safe Browsing, cookies třetích stran jsou blokované, kamera / mikrofon / poloha se webům nepovolují. Historie je jen v telefonu.
 
 APK se sestaví po každém pushi do `main` a objeví se v Releases.
 

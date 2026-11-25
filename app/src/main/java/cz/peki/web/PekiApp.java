@@ -34,11 +34,6 @@ public class PekiApp extends Application {
                 try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), CRASH_FILE))) {
                     out.write(text.getBytes(StandardCharsets.UTF_8));
                 }
-                // pád při ověření klíčem: příště WebAuthn rovnou vypnout, ať se to neopakuje
-                String low = trace.toLowerCase();
-                if (low.contains("webauthn") || low.contains("credential") || low.contains("fido")) {
-                    Prefs.of(this).edit().putBoolean(Prefs.WEBAUTHN, false).commit();
-                }
             } catch (Throwable ignored) {
             }
             if (prev != null) prev.uncaughtException(thread, e);
