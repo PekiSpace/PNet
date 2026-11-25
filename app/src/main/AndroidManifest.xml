@@ -6,6 +6,9 @@
     <!-- AndroidX by jinak přidalo vlastní oprávnění pro přijímače – nepotřebujeme ho -->
     <uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
     <permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
+    <!-- androidx.credentials přidává biometrii – ověření obstarává systém, aplikace ji nepotřebuje -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
 
     <application
         android:name=".PekiApp"
