@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Jediné oprávnění: načítání stránek, které zadá uživatel. -->
+    <!-- Jediné oprávnění: stránky, které otevřeš, a stahování seznamů filtrů. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -38,6 +38,10 @@
                 <data android:scheme="https" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".FiltersActivity"
+            android:exported="false" />
 
         <activity
             android:name=".HistoryActivity"

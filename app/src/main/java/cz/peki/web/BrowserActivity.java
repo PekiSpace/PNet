@@ -35,6 +35,7 @@ import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -47,10 +48,12 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -71,6 +74,8 @@ public class BrowserActivity extends Activity {
         boolean external;   // otevřený jinou aplikací – Zpět na začátku ho zavře a vrátí se tam
         Tab parent;         // panel, ze kterého vznikl (target=_blank)
         String pending;     // obnovený panel se načte až při prvním zobrazení
+        volatile String pageHost;   // pro blokování (čte se mimo hlavní vlákno)
+        final AtomicInteger blocked = new AtomicInteger();
 
         String url() {
             return pending != null ? pending : web.getUrl();
@@ -82,6 +87,7 @@ public class BrowserActivity extends Activity {
 
     private SharedPreferences prefs;
     private HistoryDb history;
+    private Filters filters;
     private String mobileUa;
     private String desktopUa;
 
@@ -114,6 +120,8 @@ public class BrowserActivity extends Activity {
         super.onCreate(state);
         prefs = getSharedPreferences("browser", MODE_PRIVATE);
         history = HistoryDb.get(this);
+        filters = Filters.get(this);
+        filters.updateIfOld();
         initUserAgents();
         buildUi();
 
@@ -631,6 +639,12 @@ public class BrowserActivity extends Activity {
         m.add(0, 7, 0, "Sdílet");
         m.add(0, 8, 0, "Otevřít v jiné aplikaci");
         m.add(0, 9, 0, "Zavřít panel");
+        String host = current.pageHost;
+        if (filters.isEnabled() && host != null && !isHome(current)) {
+            m.add(0, 10, 0, "Blokovat na " + displayUrl(host) + " (" + current.blocked.get() + ")")
+                    .setCheckable(true).setChecked(!filters.isSiteOff(host));
+        }
+        m.add(0, 11, 0, "Blokování reklam…");
         pm.setOnMenuItemClickListener(this::onMenu);
         pm.show();
     }
@@ -674,6 +688,13 @@ public class BrowserActivity extends Activity {
             case 9:
                 closeTab(current);
                 if (isHome(current)) focusUrl();
+                return true;
+            case 10:
+                filters.setSiteOff(current.pageHost, !filters.isSiteOff(current.pageHost));
+                current.web.reload();
+                return true;
+            case 11:
+                startActivity(new Intent(this, FiltersActivity.class));
                 return true;
         }
         return false;
@@ -789,11 +810,21 @@ public class BrowserActivity extends Activity {
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            tab.pageHost = url == null ? null : Uri.parse(url).getHost();
+            tab.blocked.set(0);
             if (tab == current) {
                 progress.setVisibility(HOME.equals(url) ? View.GONE : View.VISIBLE);
                 showBar();
                 showUrl();
             }
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+            if (req.isForMainFrame()) return null;
+            if (!filters.blocks(req.getUrl().getHost(), tab.pageHost)) return null;
+            tab.blocked.incrementAndGet();
+            return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
         }
 
         @Override
