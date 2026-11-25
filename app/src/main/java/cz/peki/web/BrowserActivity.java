@@ -150,6 +150,36 @@ public class BrowserActivity extends Activity {
             switchTo(newTab(HOME));
         }
         if (isHome(current)) focusUrl();
+        showLastCrash();
+    }
+
+    /** Když aplikace minule spadla, ukáže uložený výpis (jde zkopírovat a poslat). */
+    private void showLastCrash() {
+        java.io.File f = new java.io.File(getFilesDir(), PekiApp.CRASH_FILE);
+        if (!f.exists()) return;
+        String text;
+        try {
+            text = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            text = String.valueOf(e);
+        }
+        f.delete();
+        String report = text;
+        TextView tv = Ui.text(this, report, 11, Ui.TEXT);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(20), dp(8), dp(20), dp(8));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("PekiWeb minule spadl")
+                .setView(sv)
+                .setPositiveButton("Kopírovat", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("PekiWeb pád", report));
+                    Toast.makeText(this, "Zkopírováno", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Zavřít", null)
+                .show();
     }
 
     // ------------------------------------------------------------------ UI
