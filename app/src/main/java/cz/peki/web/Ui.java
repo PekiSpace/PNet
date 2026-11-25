@@ -12,15 +12,19 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.TextView;
 
-/** Společné barvy a pomocníci pro UI skládané v kódu (stejný styl jako PekiGest). */
+/** Společné barvy a pomocníci pro UI skládané v kódu (stejný styl jako Pekey). */
 final class Ui {
-    static final int BG = 0xFF0E1014;
-    static final int CARD = 0xFF181B20;
-    static final int CARD_HI = 0xFF23272E;
+    // barvy jako v nastavení Pekey: černá, bílá, modrá
+    static final int BG = 0xFF000000;
+    static final int CARD = 0xFF101114;
+    static final int CARD_HI = 0xFF1E2026;     // „surface“ – tlačítka, čipy, oddělovače
     static final int TEXT = 0xFFFFFFFF;
-    static final int TEXT_DIM = 0xFF8C939C;
-    static final int ACCENT = 0xFF6699CC;
-    static final int WARN = 0xFFE0A060;
+    static final int TEXT_DIM = 0xFF8E9099;
+    static final int ACCENT = 0xFF2D7BFF;
+    static final int ACCENT_LIGHT = 0xFF7DB0FF;
+    static final int WARN = 0xFFFF8A65;
+    static final int SWITCH_OFF_THUMB = 0xFFB8BAC2;
+    static final int SWITCH_OFF_TRACK = 0xFF3A3D45;
 
     private Ui() {
     }

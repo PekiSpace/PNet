@@ -1,0 +1,482 @@
+package cz.peki.web;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.role.RoleManager;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.WebStorage;
+import android.webkit.WebView;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Nastavení prohlížeče – stejné rozvržení jako v Pekey: hlavní nabídka sekcí a karty s volbami. */
+public class SettingsActivity extends Activity {
+
+    private enum Section {
+        SEARCH("Vyhledávání", "Vyhledávač, návrhy, panely"),
+        PRIVACY("Soukromí", "Cookies, historie, mazání dat"),
+        LOOK("Vzhled a ovládání", "Lišta, písmo, tmavé weby"),
+        CONTENT("Obsah webů", "JavaScript, vyskakovací okna, verze pro počítač");
+
+        final String title, subtitle;
+
+        Section(String title, String subtitle) {
+            this.title = title;
+            this.subtitle = subtitle;
+        }
+    }
+
+    private LinearLayout root;
+    private ScrollView scroll;
+    private SharedPreferences prefs;
+    private Section section;
+    private Object backCallback;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = Prefs.of(this);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(8), dp(16), dp(32));
+        scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.addView(root);
+        setContentView(scroll);
+        Ui.edgeToEdge(this, scroll);
+        if (Build.VERSION.SDK_INT >= 33) backCallback = (OnBackInvokedCallback) this::showMain;
+        showMain();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (section == null) showMain();   // počty v Blokování / Rozšíření
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        if (section != null) showMain();
+        else super.onBackPressed();
+    }
+
+    private void setBackHandling(boolean inSection) {
+        if (Build.VERSION.SDK_INT < 33) return;
+        OnBackInvokedCallback cb = (OnBackInvokedCallback) backCallback;
+        getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(cb);
+        if (inSection) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+    }
+
+    // ------------------------------------------------------------------ hlavní nabídka
+
+    private void showMain() {
+        section = null;
+        setBackHandling(false);
+        root.removeAllViews();
+        header();
+
+        LinearLayout list = sectionList();
+        for (Section s : Section.values()) {
+            addRow(list, s.title, s.subtitle, () -> showSection(s));
+        }
+
+        LinearLayout more = sectionList();
+        Filters f = Filters.get(this);
+        addRow(more, "Blokování reklam", f.isEnabled() ? "Zapnuto · pravidel: " + f.ruleCount() : "Vypnuto",
+                () -> startActivity(new Intent(this, FiltersActivity.class)));
+        int ext = Extensions.get(this).all().size();
+        addRow(more, "Rozšíření", ext == 0 ? "Uživatelské skripty a styly" : "Nainstalováno: " + ext,
+                () -> startActivity(new Intent(this, ExtensionsActivity.class)));
+        addRow(more, "Historie", "Prohlížené stránky",
+                () -> startActivity(new Intent(this, HistoryActivity.class)));
+
+        LinearLayout c = card("Výchozí prohlížeč");
+        note(c, "Odkazy z jiných aplikací se pak otevřou v PekiWebu.");
+        button(c, "Nastavit jako výchozí", true, this::askDefaultBrowser);
+
+        footer();
+        scroll.scrollTo(0, 0);
+    }
+
+    private void header() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setLayoutParams(params(16));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.mipmap.ic_launcher);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(14), 0, 0, 0);
+        TextView title = Ui.text(this, "PekiWeb", 28, Ui.TEXT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        texts.addView(title);
+        texts.addView(Ui.text(this, "Prohlížeč bez sledování · nic neposílá z telefonu", 13, Ui.TEXT_DIM));
+        row.addView(texts);
+        root.addView(row);
+    }
+
+    private LinearLayout sectionList() {
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setBackground(rounded(Ui.CARD, 20));
+        list.setPadding(dp(4), dp(4), dp(4), dp(4));
+        list.setLayoutParams(params(16));
+        root.addView(list);
+        return list;
+    }
+
+    private void addRow(LinearLayout list, String title, String subtitle, Runnable onClick) {
+        if (list.getChildCount() > 0) {
+            View div = new View(this);
+            div.setBackgroundColor(Ui.CARD_HI);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+            lp.setMarginStart(dp(16));
+            lp.setMarginEnd(dp(16));
+            list.addView(div, lp);
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(14), dp(14), dp(14));
+        row.setBackground(rounded(Ui.CARD, 16));
+        row.setClickable(true);
+        row.setOnClickListener(v -> onClick.run());
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = Ui.text(this, title, 17, Ui.TEXT);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        texts.addView(t);
+        texts.addView(Ui.text(this, subtitle, 13, Ui.TEXT_DIM));
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(Ui.text(this, "›", 24, Ui.ACCENT_LIGHT));
+        list.addView(row);
+    }
+
+    private void footer() {
+        String version = "";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        TextView t = Ui.text(this, "PekiWeb " + version + "\n© 2026\n@pekispace", 13, Ui.TEXT_DIM);
+        t.setGravity(Gravity.CENTER);
+        t.setLayoutParams(params(32));
+        root.addView(t);
+    }
+
+    // ------------------------------------------------------------------ sekce
+
+    private void showSection(Section s) {
+        section = s;
+        setBackHandling(true);
+        root.removeAllViews();
+        sectionHeader(s.title);
+        switch (s) {
+            case SEARCH:
+                buildSearch();
+                break;
+            case PRIVACY:
+                buildPrivacy();
+                break;
+            case LOOK:
+                buildLook();
+                break;
+            case CONTENT:
+                buildContent();
+                break;
+        }
+        footer();
+        scroll.scrollTo(0, 0);
+    }
+
+    private void sectionHeader(String title) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setLayoutParams(params(12));
+        TextView back = Ui.text(this, "‹", 30, Ui.ACCENT_LIGHT);
+        back.setGravity(Gravity.CENTER);
+        back.setBackground(rounded(Ui.CARD_HI, 22));
+        back.setClickable(true);
+        back.setOnClickListener(v -> showMain());
+        row.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView t = Ui.text(this, title, 26, Ui.TEXT);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setPadding(dp(14), 0, 0, 0);
+        row.addView(t);
+        root.addView(row);
+    }
+
+    private void buildSearch() {
+        LinearLayout c = card("Vyhledávač");
+        List<String[]> opts = new ArrayList<>();
+        for (String[] e : Prefs.ENGINES) opts.add(new String[]{e[0], e[1]});
+        chips(c, null, opts, Prefs.searchKey(this), v -> prefs.edit().putString(Prefs.SEARCH, v).apply());
+        note(c, "Text bez tečky v adresním řádku se pošle sem.");
+
+        c = card("Adresní řádek a panely");
+        toggle(c, "Návrhy z historie při psaní", Prefs.suggest(this), v -> put(Prefs.SUGGEST, v));
+        toggle(c, "Obnovit otevřené panely po spuštění", Prefs.restoreTabs(this), v -> put(Prefs.RESTORE_TABS, v));
+    }
+
+    private void buildPrivacy() {
+        LinearLayout c = card("Ochrana");
+        toggle(c, "Ukládat historii", Prefs.history(this), v -> put(Prefs.HISTORY, v));
+        toggle(c, "Povolit cookies třetích stran", Prefs.thirdPartyCookies(this), v -> put(Prefs.THIRD_PARTY_COOKIES, v));
+        note(c, "Cookies třetích stran používají hlavně sledovací služby. Zapni je, jen když nějaké přihlášení bez nich nefunguje.");
+        note(c, "Kamera, mikrofon a poloha se webům nepovolují. WebView nehlásí statistiky ani adresy Googlu (Safe Browsing).");
+
+        c = card("Mazání dat");
+        button(c, "Vymazat historii", false, () -> confirm("Smazat celou historii?", () -> {
+            HistoryDb.get(this).clear();
+            toast("Historie smazána");
+        }));
+        button(c, "Vymazat cookies a data webů", false, () -> confirm("Smazat cookies, přihlášení a uložená data všech webů?", () -> {
+            CookieManager.getInstance().removeAllCookies(null);
+            CookieManager.getInstance().flush();
+            WebStorage.getInstance().deleteAllData();
+            toast("Cookies a data webů smazána");
+        }));
+        button(c, "Vymazat mezipaměť", false, () -> {
+            new WebView(this).clearCache(true);
+            toast("Mezipaměť smazána");
+        });
+    }
+
+    private void buildLook() {
+        LinearLayout c = card("Lišta");
+        toggle(c, "Schovat lištu při rolování dolů", Prefs.hideBar(this), v -> put(Prefs.HIDE_BAR, v));
+        toggle(c, "Přepínat panely tahem po adrese", Prefs.swipeTabs(this), v -> put(Prefs.SWIPE_TABS, v));
+
+        c = card("Stránky");
+        slider(c, "Velikost písma", 50, 200, 10, Prefs.textZoom(this), "%", v -> prefs.edit().putInt(Prefs.TEXT_ZOOM, v).apply());
+        if (Build.VERSION.SDK_INT >= 29) {
+            toggle(c, "Tmavé weby", Prefs.darkWeb(this), v -> put(Prefs.DARK_WEB, v));
+            note(c, "Weby bez vlastního tmavého režimu se automaticky ztmaví.");
+        }
+    }
+
+    private void buildContent() {
+        LinearLayout c = card("Obsah");
+        toggle(c, "JavaScript", Prefs.javascript(this), v -> put(Prefs.JAVASCRIPT, v));
+        note(c, "Bez JavaScriptu je většina webů rychlejší, ale spousta jich nebude fungovat.");
+        toggle(c, "Vyskakovací okna i bez klepnutí", Prefs.popups(this), v -> put(Prefs.POPUPS, v));
+        toggle(c, "Nové panely ve verzi pro počítač", Prefs.desktop(this), v -> put(Prefs.DESKTOP, v));
+    }
+
+    // ------------------------------------------------------------------ výchozí prohlížeč
+
+    @SuppressWarnings("WrongConstant")
+    private void askDefaultBrowser() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            RoleManager rm = getSystemService(RoleManager.class);
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_BROWSER)) {
+                if (rm.isRoleHeld(RoleManager.ROLE_BROWSER)) {
+                    toast("PekiWeb už je výchozí prohlížeč");
+                    return;
+                }
+                startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_BROWSER), 1);
+                return;
+            }
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
+    // ------------------------------------------------------------------ stavební prvky (jako v Pekey)
+
+    private interface OnBool {
+        void set(boolean v);
+    }
+
+    private interface OnInt {
+        void set(int v);
+    }
+
+    private interface OnStr {
+        void set(String v);
+    }
+
+    private void put(String key, boolean v) {
+        prefs.edit().putBoolean(key, v).apply();
+    }
+
+    private LinearLayout.LayoutParams params(int topDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(topDp);
+        return lp;
+    }
+
+    private GradientDrawable rounded(int color, int radiusDp) {
+        return Ui.round(color, dp(radiusDp));
+    }
+
+    /** Karta s nadpisem; vrací obsah karty. */
+    private LinearLayout card(String title) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(rounded(Ui.CARD, 20));
+        c.setPadding(dp(16), dp(14), dp(16), dp(16));
+        c.setLayoutParams(params(16));
+        TextView t = Ui.text(this, title, 17, Ui.ACCENT_LIGHT);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        c.addView(t);
+        root.addView(c);
+        return c;
+    }
+
+    private void note(LinearLayout parent, String text) {
+        TextView t = Ui.text(this, text, 13, Ui.TEXT_DIM);
+        t.setLayoutParams(params(4));
+        parent.addView(t);
+    }
+
+    private void label(LinearLayout parent, String text) {
+        TextView t = Ui.text(this, text, 15, Ui.TEXT);
+        t.setLayoutParams(params(12));
+        parent.addView(t);
+    }
+
+    private TextView button(LinearLayout parent, String text, boolean primary, Runnable onClick) {
+        TextView b = Ui.text(this, text, 15, Ui.TEXT);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(rounded(primary ? Ui.ACCENT : Ui.CARD_HI, 14));
+        b.setPadding(dp(16), dp(13), dp(16), dp(13));
+        b.setClickable(true);
+        b.setLayoutParams(params(8));
+        b.setOnClickListener(v -> onClick.run());
+        parent.addView(b);
+        return b;
+    }
+
+    private void toggle(LinearLayout parent, String text, boolean checked, OnBool onChange) {
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        Switch sw = new Switch(this);
+        sw.setText(text);
+        sw.setTextSize(15);
+        sw.setTextColor(Ui.TEXT);
+        sw.setChecked(checked);
+        sw.setThumbTintList(new ColorStateList(states, new int[]{Ui.TEXT, Ui.SWITCH_OFF_THUMB}));
+        sw.setTrackTintList(new ColorStateList(states, new int[]{Ui.ACCENT, Ui.SWITCH_OFF_TRACK}));
+        sw.setLayoutParams(params(8));
+        sw.setPadding(0, dp(6), 0, dp(6));
+        sw.setOnCheckedChangeListener((b, v) -> onChange.set(v));
+        parent.addView(sw);
+    }
+
+    /** Volba z několika možností jako řada „čipů“. */
+    private void chips(LinearLayout parent, String title, List<String[]> options, String current, OnStr onChange) {
+        if (title != null) label(parent, title);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        List<TextView> views = new ArrayList<>();
+        final String[] selected = {current};
+        boolean found = false;
+        for (String[] o : options) if (o[0].equals(current)) found = true;
+        if (!found) selected[0] = options.get(0)[0];
+        Runnable paint = () -> {
+            for (TextView v : views) {
+                boolean on = v.getTag().equals(selected[0]);
+                v.setBackground(rounded(on ? Ui.ACCENT : Ui.CARD_HI, 18));
+            }
+        };
+        for (String[] o : options) {
+            TextView chip = Ui.text(this, o[1], 14, Ui.TEXT);
+            chip.setTag(o[0]);
+            chip.setGravity(Gravity.CENTER);
+            chip.setMinWidth(dp(44));
+            chip.setPadding(dp(14), dp(9), dp(14), dp(9));
+            chip.setClickable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(8));
+            chip.setOnClickListener(v -> {
+                selected[0] = o[0];
+                paint.run();
+                onChange.set(o[0]);
+            });
+            views.add(chip);
+            row.addView(chip, lp);
+        }
+        paint.run();
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setLayoutParams(params(8));
+        hs.addView(row);
+        parent.addView(hs);
+    }
+
+    /** Popisek s hodnotou a posuvník. */
+    private void slider(LinearLayout parent, String label, int from, int to, int step, int value, String unit, OnInt onChange) {
+        TextView caption = Ui.text(this, "", 15, Ui.TEXT);
+        caption.setLayoutParams(params(12));
+        caption.setText(label + ": " + value + " " + unit);
+        int steps = (to - from) / step;
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(steps);
+        bar.setProgress(Math.max(0, Math.min(steps, (value - from) / step)));
+        bar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+        bar.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT_LIGHT));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
+                int v = from + p * step;
+                caption.setText(label + ": " + v + " " + unit);
+                if (fromUser) onChange.set(v);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar sb) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+            }
+        });
+        parent.addView(caption);
+        parent.addView(bar);
+    }
+
+    private void confirm(String msg, Runnable yes) {
+        new AlertDialog.Builder(this)
+                .setMessage(msg)
+                .setPositiveButton("Smazat", (d, w) -> yes.run())
+                .setNegativeButton("Zrušit", null)
+                .show();
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    private int dp(int v) {
+        return Ui.dp(this, v);
+    }
+}

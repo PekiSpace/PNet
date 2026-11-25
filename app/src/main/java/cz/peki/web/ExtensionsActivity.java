@@ -80,7 +80,7 @@ public class ExtensionsActivity extends Activity {
             String kind = UserExt.CSS.equals(e.type) ? "styl" : "skript";
             texts.addView(Ui.line(this, e.name, 15, Ui.TEXT));
             texts.addView(Ui.line(this, kind + (e.version.isEmpty() ? "" : " · " + e.version)
-                    + (e.updated > 0 ? " · " + DateUtils.getRelativeTimeSpanString(e.updated) : ""), 12, Ui.ACCENT));
+                    + (e.updated > 0 ? " · " + DateUtils.getRelativeTimeSpanString(e.updated) : ""), 12, Ui.ACCENT_LIGHT));
             row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
             Switch sw = new Switch(this);
             sw.setChecked(e.enabled);

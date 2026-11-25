@@ -67,7 +67,6 @@ import java.util.regex.Pattern;
  */
 public class BrowserActivity extends Activity {
     private static final String HOME = "about:blank";
-    private static final String SEARCH = "https://duckduckgo.com/?q=";
     private static final int REQ_FILE = 1;
     private static final int REQ_HISTORY = 2;
 
@@ -145,7 +144,8 @@ public class BrowserActivity extends Activity {
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
 
-        restoreSession();
+        loadPrefs();
+        if (Prefs.restoreTabs(this)) restoreSession();
         if (!handleIntent(getIntent()) && tabs.isEmpty()) {
             switchTo(newTab(HOME));
         }
@@ -304,19 +304,18 @@ public class BrowserActivity extends Activity {
         WebView w = new WebView(this);
         t.web = w;
         WebSettings s = w.getSettings();
-        s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
         s.setSupportMultipleWindows(true);
-        s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setGeolocationEnabled(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        s.setUserAgentString(mobileUa);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(w, false);
+        t.desktop = Prefs.desktop(this);
+        s.setUserAgentString(t.desktop ? desktopUa : mobileUa);
+        applySettings(t);
 
         w.setWebViewClient(new Client(t));
         w.setWebChromeClient(new Chrome(t));
@@ -469,7 +468,7 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ adresa a navigace
 
     private void go(String input) {
-        String url = toUrl(input);
+        String url = toUrl(input, Prefs.searchUrl(this));
         if (url == null) return;
         hideKeyboard();
         urlField.clearFocus();
@@ -530,7 +529,7 @@ public class BrowserActivity extends Activity {
     }
 
     /** Text z adresního řádku → adresa, nebo vyhledávání. */
-    static String toUrl(String s) {
+    static String toUrl(String s, String search) {
         s = s.trim();
         if (s.isEmpty()) return null;
         String lower = s.toLowerCase();
@@ -539,9 +538,9 @@ public class BrowserActivity extends Activity {
             return "https://" + s;
         }
         try {
-            return SEARCH + URLEncoder.encode(s, "UTF-8");
+            return search + URLEncoder.encode(s, "UTF-8");
         } catch (UnsupportedEncodingException e) {
-            return SEARCH + s;
+            return search + s;
         }
     }
 
@@ -581,7 +580,7 @@ public class BrowserActivity extends Activity {
 
     private void showSuggestions(String q) {
         suggestBox.removeAllViews();
-        if (q.isEmpty()) {
+        if (q.isEmpty() || !prefSuggest) {
             suggestBox.setVisibility(View.GONE);
             return;
         }
@@ -597,7 +596,7 @@ public class BrowserActivity extends Activity {
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(20), dp(8), dp(20), dp(8));
             row.addView(Ui.line(this, e.title == null || e.title.isEmpty() ? displayUrl(e.url) : e.title, 15, Ui.TEXT));
-            row.addView(Ui.line(this, displayUrl(e.url), 12, Ui.ACCENT));
+            row.addView(Ui.line(this, displayUrl(e.url), 12, Ui.ACCENT_LIGHT));
             row.setOnClickListener(v -> go(e.url));
             suggestBox.addView(row);
         }
@@ -609,10 +608,37 @@ public class BrowserActivity extends Activity {
         suggestBox.setVisibility(View.GONE);
     }
 
+    // ------------------------------------------------------------------ nastavení
+
+    private boolean prefHideBar = true, prefSwipe = true, prefSuggest = true, prefHistory = true;
+
+    private void loadPrefs() {
+        prefHideBar = Prefs.hideBar(this);
+        prefSwipe = Prefs.swipeTabs(this);
+        prefSuggest = Prefs.suggest(this);
+        prefHistory = Prefs.history(this);
+        if (!prefHideBar) showBar();
+    }
+
+    /** Nastavení, která se týkají WebView (při vytvoření panelu a po návratu z Nastavení). */
+    @SuppressLint("SetJavaScriptEnabled")
+    private void applySettings(Tab t) {
+        WebSettings s = t.web.getSettings();
+        boolean js = Prefs.javascript(this);
+        if (s.getJavaScriptEnabled() != js) s.setJavaScriptEnabled(js);
+        s.setJavaScriptCanOpenWindowsAutomatically(Prefs.popups(this));
+        s.setTextZoom(Prefs.textZoom(this));
+        CookieManager.getInstance().setAcceptThirdPartyCookies(t.web, Prefs.thirdPartyCookies(this));
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            androidx.webkit.WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, Prefs.darkWeb(this));
+        }
+    }
+
     // ------------------------------------------------------------------ lišta: skrývání a přepínání panelů
 
     /** Rolování dolů lištu schová, nahoru (nebo návrat na začátek stránky) ji vrátí. */
     private void onPageScroll(int y, int dy) {
+        if (!prefHideBar) return;
         if (urlField.hasFocus() || findBar.getVisibility() == View.VISIBLE || swiping) return;
         if (y <= 0) {
             scrollAcc = 0;
@@ -651,6 +677,7 @@ public class BrowserActivity extends Activity {
      * Klepnutí funguje dál normálně – do pole se jen píše.
      */
     private boolean onUrlTouch(View v, MotionEvent ev) {
+        if (!prefSwipe && !swiping) return false;
         if (urlField.hasFocus()) return false;
         float x = ev.getRawX();
         float y = ev.getRawY();
@@ -721,8 +748,7 @@ public class BrowserActivity extends Activity {
                     .setCheckable(true).setChecked(!filters.isSiteOff(host));
         }
         if (filters.isEnabled() && host != null && !isHome(current)) m.add(0, 13, 0, "Zablokované požadavky");
-        m.add(0, 11, 0, "Blokování reklam…");
-        m.add(0, 12, 0, "Rozšíření…");
+        m.add(0, 11, 0, "Nastavení");
         pm.setOnMenuItemClickListener(this::onMenu);
         pm.show();
     }
@@ -772,13 +798,10 @@ public class BrowserActivity extends Activity {
                 current.web.reload();
                 return true;
             case 11:
-                startActivity(new Intent(this, FiltersActivity.class));
+                startActivity(new Intent(this, SettingsActivity.class));
                 return true;
             case 13:
                 showBlockedLog();
-                return true;
-            case 12:
-                startActivity(new Intent(this, ExtensionsActivity.class));
                 return true;
         }
         return false;
@@ -961,7 +984,7 @@ public class BrowserActivity extends Activity {
         @Override
         public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
             if (!isReload && url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
-                history.visit(url, view.getTitle());
+                if (prefHistory) history.visit(url, view.getTitle());
             }
             if (tab == current) showUrl();
         }
@@ -1067,7 +1090,7 @@ public class BrowserActivity extends Activity {
 
         @Override
         public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-            if (!isUserGesture) return false;   // vyskakovací okna bez kliknutí blokujeme
+            if (!isUserGesture && !Prefs.popups(BrowserActivity.this)) return false;   // vyskakovací okna bez kliknutí blokujeme
             Tab t = newTab(null);
             t.parent = tab;
             t.desktop = tab.desktop;
@@ -1234,6 +1257,8 @@ public class BrowserActivity extends Activity {
         super.onResume();
         if (current != null) current.web.onResume();
         for (Tab t : tabs) syncScripts(t);   // po návratu z obrazovky Rozšíření
+        loadPrefs();                         // po návratu z Nastavení
+        for (Tab t : tabs) applySettings(t);
     }
 
     @Override

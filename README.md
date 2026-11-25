@@ -7,6 +7,8 @@ Prohlížeč pro Android nad systémovým WebView (jádro Chromium). Rozložení
 - vyskakovací okna bez kliknutí se blokují
 - blokování reklam a sledování s jádrem kompatibilním s uBlock Origin: síťová pravidla (cesty, `domain=`, `3p`, typy zdrojů, `important`, `redirect`, `badfilter` …), skrývání prvků (`##`, `#@#`, `:style()`), skriptlety (`##+js(…)`) a podmínky `!#if` / `!#include`. Výchozí seznamy uBlock filters, Badware, Privacy, Unbreak, Quick fixes, EasyList, EasyPrivacy a EasyList Czech and Slovak si aplikace stahuje sama (aktualizace po 4 dnech); další seznamy z adresy nebo ze souboru (Adblock i hosts). V menu vypnutí pro konkrétní web
 - rozšíření: uživatelské skripty (.user.js, Greasemonkey/Tampermonkey) a styly (.user.css, Stylus/UserStyles.world) – instalace klepnutím na odkaz nebo ze souboru, @require knihovny, samočinné aktualizace jednou denně, základní GM_* API. @run-at se dodržuje včetně document-start, GM_xmlhttpRequest jde přes aplikaci (bez omezení CORS); styly s preprocesorem Stylus/Less zatím nejdou
+- nastavení ve stylu Pekey: vyhledávač (DuckDuckGo, Startpage, Brave, Seznam, Qwant, Ecosia, Bing), návrhy, obnova panelů, historie, cookies třetích stran, mazání dat, schovávání lišty, tah mezi panely, velikost písma, tmavé weby, JavaScript, vyskakovací okna, verze pro počítač, výchozí prohlížeč
+- vestavěné opravy (`assets/pekiweb-filters.txt`): mj. sponzorované příspěvky na X
 - historie (hledání, mazání po jedné i celá), otevřené panely se pamatují a načítají se až při zobrazení
 - menu: vpřed, obnovit, nový panel, historie, najít na stránce, verze pro počítač, sdílet, otevřít v jiné aplikaci, zavřít panel
 - stahování přes systémového správce do složky Stažené

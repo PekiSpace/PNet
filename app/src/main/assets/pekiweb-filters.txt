@@ -1,0 +1,10 @@
+! Title: PekiWeb – vestavěné opravy
+! Pravidla, která v seznamech chybí nebo potřebují úpravu pro PekiWeb.
+!
+! X / Twitter: sponzorované příspěvky („Reklama“) – vyhodí se přímo z dat timeline
+! (domovská, vlákno, hledání, profil; i položky uvnitř modulů).
+x.com,twitter.com##+js(json-prune-xhr-response, data.*.instructions.[].entries.[-].content.itemContent.promotedMetadata data.*.*.instructions.[].entries.[-].content.itemContent.promotedMetadata data.*.*.*.instructions.[].entries.[-].content.itemContent.promotedMetadata data.*.*.*.*.instructions.[].entries.[-].content.itemContent.promotedMetadata data.*.instructions.[].entries.[].content.items.[-].item.itemContent.promotedMetadata data.*.*.instructions.[].entries.[].content.items.[-].item.itemContent.promotedMetadata data.*.*.*.instructions.[].entries.[].content.items.[-].item.itemContent.promotedMetadata data.*.*.*.*.instructions.[].entries.[].content.items.[-].item.itemContent.promotedMetadata, , propsToMatch, /graphql/)
+x.com,twitter.com##+js(json-prune-fetch-response, data.*.instructions.[].entries.[-].content.itemContent.promotedMetadata data.*.*.instructions.[].entries.[-].content.itemContent.promotedMetadata data.*.*.*.instructions.[].entries.[-].content.itemContent.promotedMetadata data.*.*.*.*.instructions.[].entries.[-].content.itemContent.promotedMetadata data.*.instructions.[].entries.[].content.items.[-].item.itemContent.promotedMetadata data.*.*.instructions.[].entries.[].content.items.[-].item.itemContent.promotedMetadata data.*.*.*.instructions.[].entries.[].content.items.[-].item.itemContent.promotedMetadata data.*.*.*.*.instructions.[].entries.[].content.items.[-].item.itemContent.promotedMetadata, , propsToMatch, /graphql/)
+! záloha, kdyby data prošla: celá buňka s reklamním měřením
+x.com,twitter.com##div[data-testid="cellInnerDiv"]:has(div[data-testid="placementTracking"] div[data-testid$="-impression-pixel"])
+x.com,twitter.com##div[data-testid="cellInnerDiv"]:has(> div > div > div > article [data-testid="promotedIndicator"])

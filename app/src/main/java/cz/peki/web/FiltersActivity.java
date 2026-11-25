@@ -91,7 +91,7 @@ public class FiltersActivity extends Activity {
             texts.setOrientation(LinearLayout.VERTICAL);
             texts.addView(Ui.line(this, l.name, 15, Ui.TEXT));
             String sub = (l.url != null ? BrowserActivity.displayUrl(l.url) : "ze souboru") + (l.trusted ? " · důvěryhodný" : "");
-            texts.addView(Ui.line(this, sub, 12, Ui.ACCENT));
+            texts.addView(Ui.line(this, sub, 12, Ui.ACCENT_LIGHT));
             String stat;
             if (l.error != null) stat = l.error;
             else if (l.updated == 0) stat = "Zatím nestaženo";

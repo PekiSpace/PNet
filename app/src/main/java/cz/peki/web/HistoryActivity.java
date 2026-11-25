@@ -109,7 +109,7 @@ public class HistoryActivity extends Activity {
             row.setBackground(Ui.round(Ui.CARD, dp(12)));
             String title = e.title == null || e.title.isEmpty() ? BrowserActivity.displayUrl(e.url) : e.title;
             row.addView(Ui.line(this, title, 15, Ui.TEXT));
-            row.addView(Ui.line(this, BrowserActivity.displayUrl(e.url), 12, Ui.ACCENT));
+            row.addView(Ui.line(this, BrowserActivity.displayUrl(e.url), 12, Ui.ACCENT_LIGHT));
             row.setOnClickListener(v -> open(e.url, false));
             row.setOnLongClickListener(v -> {
                 PopupMenu pm = new PopupMenu(this, v);
