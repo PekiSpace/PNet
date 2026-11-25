@@ -632,6 +632,28 @@ public class BrowserActivity extends Activity {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             androidx.webkit.WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, Prefs.darkWeb(this));
         }
+        // přihlášení bezpečnostním klíčem / passkey (WebAuthn) pro libovolný web – jako prohlížeč
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
+            int want = Prefs.webauthn(this) ? androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER
+                    : androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_NONE;
+            if (androidx.webkit.WebSettingsCompat.getWebAuthenticationSupport(s) != want) {
+                androidx.webkit.WebSettingsCompat.setWebAuthenticationSupport(s, want);
+            }
+        }
+        // vyplňování ze správce hesel (systémová služba automatického vyplňování)
+        t.web.setImportantForAutofill(Prefs.autofill(this) ? View.IMPORTANT_FOR_AUTOFILL_YES
+                : View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+    }
+
+    /** Ručně vyvolá nabídku správce hesel pro pole, ve kterém je kurzor. */
+    private void requestAutofill() {
+        android.view.autofill.AutofillManager am = getSystemService(android.view.autofill.AutofillManager.class);
+        if (am == null || !am.isEnabled()) {
+            Toast.makeText(this, "Není nastavená služba automatického vyplňování (Nastavení → Soukromí)", Toast.LENGTH_LONG).show();
+            return;
+        }
+        current.web.requestFocus();
+        am.requestAutofill(current.web);
     }
 
     // ------------------------------------------------------------------ lišta: skrývání a přepínání panelů
@@ -748,6 +770,7 @@ public class BrowserActivity extends Activity {
                     .setCheckable(true).setChecked(!filters.isSiteOff(host));
         }
         if (filters.isEnabled() && host != null && !isHome(current)) m.add(0, 13, 0, "Zablokované požadavky");
+        if (!isHome(current) && Prefs.autofill(this)) m.add(0, 14, 0, "Vyplnit přihlášení");
         m.add(0, 11, 0, "Nastavení");
         pm.setOnMenuItemClickListener(this::onMenu);
         pm.show();
@@ -802,6 +825,9 @@ public class BrowserActivity extends Activity {
                 return true;
             case 13:
                 showBlockedLog();
+                return true;
+            case 14:
+                requestAutofill();
                 return true;
         }
         return false;

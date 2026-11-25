@@ -17,6 +17,8 @@ final class Prefs {
     static final String SWIPE_TABS = "swipe_tabs";
     static final String DESKTOP = "desktop";
     static final String RESTORE_TABS = "restore_tabs";
+    static final String AUTOFILL = "autofill";
+    static final String WEBAUTHN = "webauthn";
 
     /** Vyhledávače: klíč, název, adresa (dotaz se přidá na konec). */
     static final String[][] ENGINES = {
@@ -84,6 +86,14 @@ final class Prefs {
 
     static boolean desktop(Context c) {
         return of(c).getBoolean(DESKTOP, false);
+    }
+
+    static boolean autofill(Context c) {
+        return of(c).getBoolean(AUTOFILL, true);
+    }
+
+    static boolean webauthn(Context c) {
+        return of(c).getBoolean(WEBAUTHN, true);
     }
 
     static boolean restoreTabs(Context c) {

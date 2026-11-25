@@ -251,6 +251,20 @@ public class SettingsActivity extends Activity {
         note(c, "Cookies třetích stran používají hlavně sledovací služby. Zapni je, jen když nějaké přihlášení bez nich nefunguje.");
         note(c, "Kamera, mikrofon a poloha se webům nepovolují. WebView nehlásí statistiky ani adresy Googlu (Safe Browsing).");
 
+        c = card("Přihlašování");
+        toggle(c, "Vyplňování ze správce hesel", Prefs.autofill(this), v -> put(Prefs.AUTOFILL, v));
+        android.view.autofill.AutofillManager am = getSystemService(android.view.autofill.AutofillManager.class);
+        boolean service = am != null && am.isEnabled();
+        note(c, service ? "Služba automatického vyplňování je zapnutá. Nabídka se ukáže po klepnutí do pole; jinak menu → Vyplnit přihlášení."
+                : "Služba automatického vyplňování není nastavená. Vyber svůj správce hesel v nastavení Androidu.");
+        button(c, "Nastavení automatického vyplňování v Androidu", false, this::openAutofillSettings);
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_AUTHENTICATION)) {
+            toggle(c, "Bezpečnostní klíč a passkey (WebAuthn)", Prefs.webauthn(this), v -> put(Prefs.WEBAUTHN, v));
+            note(c, "Přihlášení přes NFC/USB klíč nebo passkey ze správce hesel. Obsluhuje ho Android (Credential Manager).");
+        } else {
+            note(c, "Bezpečnostní klíč: tahle verze Android System WebView ho zatím neumí – aktualizuj ji v obchodě.");
+        }
+
         c = card("Mazání dat");
         button(c, "Vymazat historii", false, () -> confirm("Smazat celou historii?", () -> {
             HistoryDb.get(this).clear();
@@ -287,6 +301,18 @@ public class SettingsActivity extends Activity {
         note(c, "Bez JavaScriptu je většina webů rychlejší, ale spousta jich nebude fungovat.");
         toggle(c, "Vyskakovací okna i bez klepnutí", Prefs.popups(this), v -> put(Prefs.POPUPS, v));
         toggle(c, "Nové panely ve verzi pro počítač", Prefs.desktop(this), v -> put(Prefs.DESKTOP, v));
+    }
+
+    /** Systémová obrazovka výběru služby automatického vyplňování (nemá veřejnou akci – zkouší se postupně). */
+    private void openAutofillSettings() {
+        String[] actions = {"android.settings.CREDENTIAL_PROVIDER", "android.settings.AUTOFILL_SETTINGS", Settings.ACTION_SETTINGS};
+        for (String a : actions) {
+            try {
+                startActivity(new Intent(a));
+                return;
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     // ------------------------------------------------------------------ výchozí prohlížeč
