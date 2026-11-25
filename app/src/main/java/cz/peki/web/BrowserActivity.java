@@ -1679,29 +1679,52 @@ public class BrowserActivity extends Activity {
 
     private float pullStartY = -1;
     private View pullIcon;
+    /** Stav pro aktuální dotyk: 0 = zjišťuje se, 1 = smí se táhnout, -1 = ne (stránka není nahoře). */
+    private int pullAllowed;
+    private int pullToken;
+
+    /** Je pod prstem posunutý vnitřní blok, nebo celá stránka? (souřadnice v px obrazovky) */
+    private static final String PULL_CHECK = "(function(x,y){var r=window.devicePixelRatio||1;"
+            + "var e=document.elementFromPoint(x/r,y/r);"
+            + "while(e&&e!==document.body&&e!==document.documentElement){var s=getComputedStyle(e);"
+            + "if(/(auto|scroll|overlay)/.test(s.overflowY)&&e.scrollHeight>e.clientHeight+1&&e.scrollTop>0)return 1;e=e.parentElement;}"
+            + "var se=document.scrollingElement||document.documentElement;return (se&&se.scrollTop>0)||window.scrollY>0?1:0;})";
 
     private boolean onWebTouch(View v, MotionEvent ev) {
         if (!(v instanceof PWebView) || !Prefs.pullRefresh(this)) return false;
         PWebView w = (PWebView) v;
         switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                pullStartY = w.getScrollY() == 0 ? ev.getY() : -1;
-                w.overscrollTop = 0;
+            case MotionEvent.ACTION_DOWN: {
+                pullStartY = -1;
+                pullAllowed = -1;
+                if (w.getScrollY() > 0 || ev.getPointerCount() > 1) break;
+                pullStartY = ev.getY();
+                pullAllowed = 0;
+                int token = ++pullToken;
+                w.evaluateJavascript(PULL_CHECK + "(" + (int) ev.getX() + "," + (int) ev.getY() + ")", r -> {
+                    if (token == pullToken && pullAllowed == 0) pullAllowed = "0".equals(r) ? 1 : -1;
+                });
+                break;
+            }
+            case MotionEvent.ACTION_POINTER_DOWN:
+                pullAllowed = -1;
+                showPull(0);
                 break;
             case MotionEvent.ACTION_MOVE: {
-                if (pullStartY < 0 || w.getScrollY() != 0) {
+                if (pullStartY < 0) break;
+                float dy = ev.getY() - pullStartY;
+                if (w.getScrollY() > 0 || dy < -dp(8)) {
+                    // stránka se posunula nebo jde prst nahoru – tohle není obnovení
                     pullStartY = -1;
                     showPull(0);
                     break;
                 }
-                // tah se počítá, jen když se stránka sama dál nahoru posunout nemůže (přetažení přes okraj)
-                boolean atTop = w.overscrollTop > 0 && System.currentTimeMillis() - w.overscrollTop < 400;
-                float dy = ev.getY() - pullStartY;
-                showPull(atTop && dy > 0 ? dy : 0);
+                showPull(pullAllowed == 1 && dy > 0 ? dy : 0);
                 break;
             }
             case MotionEvent.ACTION_UP:
-                if (pullIcon != null && pullIcon.getTranslationY() >= dp(70)) {
+                if (pullAllowed == 1 && pullIcon != null && pullIcon.getVisibility() == View.VISIBLE
+                        && pullIcon.getTranslationY() >= dp(70) - dp(44)) {
                     w.reload();
                     pullIcon.animate().rotationBy(360).setDuration(500).withEndAction(() -> showPull(0));
                 } else {
