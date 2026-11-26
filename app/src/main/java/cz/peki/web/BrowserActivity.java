@@ -990,7 +990,7 @@ public class BrowserActivity extends Activity {
 
     /**
      * Menu jako panel zdola: nahoře seznam funkcí (názvy zarovnané k ikonám vpravo, bez rolování),
-     * pod ním řádek webu, rozšíření, dlaždice a dole řada ikon.
+     * pod ním řádek webu, rozšíření a dlaždice.
      */
     private void showMenu() {
         hideKeyboard();
@@ -1084,15 +1084,6 @@ public class BrowserActivity extends Activity {
         sheetTile(tiles, R.drawable.ic_extension, "Rozšíření", sheet, 16);
         sheetTile(tiles, R.drawable.ic_settings, "Nastavení", sheet, 11);
         c1.addView(tiles);
-
-        // --- úplně dole řada ikon
-        LinearLayout bar = new LinearLayout(this);
-        bar.setPadding(dp(8), 0, dp(8), 0);
-        sheetIcon(bar, R.drawable.ic_arrow_forward, sheet, 1, page && current.canForward);
-        sheetIcon(bar, R.drawable.ic_refresh, sheet, 2, page);
-        sheetIcon(bar, R.drawable.ic_close, sheet, 9, true);
-        sheetIcon(bar, R.drawable.ic_power_settings_new, sheet, 19, true);
-        root.addView(bar);
 
         sheet.setContentView(root);
         android.view.Window w = sheet.getWindow();
@@ -1214,27 +1205,10 @@ public class BrowserActivity extends Activity {
         return tv;
     }
 
-    private void sheetIcon(LinearLayout bar, int icon, android.app.Dialog sheet, int action, boolean enabled) {
-        ImageView iv = icon(icon, Ui.TEXT);
-        iv.setAlpha(enabled ? 1f : 0.3f);
-        iv.setEnabled(enabled);
-        iv.setOnClickListener(v -> {
-            sheet.dismiss();
-            onMenu(action);
-        });
-        bar.addView(iv, new LinearLayout.LayoutParams(0, dp(52), 1f));
-    }
-
     private boolean onMenu(int action) {
         String url = current.url();
         GeckoSession s = current.session;
         switch (action) {
-            case 1:
-                if (s != null) s.goForward();
-                return true;
-            case 2:
-                if (s != null) s.reload();
-                return true;
             case 3:
                 switchTo(newTab(HOME));
                 focusUrl();
@@ -1251,10 +1225,6 @@ public class BrowserActivity extends Activity {
                 send.setType("text/plain");
                 send.putExtra(Intent.EXTRA_TEXT, url);
                 startActivity(Intent.createChooser(send, null));
-                return true;
-            case 9:
-                closeTab(current);
-                if (isHome(current)) focusUrl();
                 return true;
             case 11:
                 startActivity(new Intent(this, SettingsActivity.class));
