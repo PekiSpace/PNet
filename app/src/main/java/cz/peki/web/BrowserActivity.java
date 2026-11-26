@@ -90,7 +90,6 @@ public class BrowserActivity extends Activity {
         boolean playing;
         String mediaTitle;
         boolean started;            // už začala načítat skutečná stránka (ne úvodní about:blank)
-        boolean fromHome;           // otevřeno z úvodní stránky – Zpět na začátku historie se tam vrátí
         String state;               // historie panelu od Gecka (JSON) – pro obnovení po restartu
         final Map<String, WebExtension.Action> actions = new HashMap<>();
 
@@ -244,12 +243,16 @@ public class BrowserActivity extends Activity {
         root.addView(suggestBox, new LinearLayout.LayoutParams(-1, -2));
 
         // --- spodní lišta
+        // adresní řádek a pod ním panel nástrojů – schovávají se spolu
         toolbar = new LinearLayout(this);
-        toolbar.setOrientation(LinearLayout.HORIZONTAL);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setOrientation(LinearLayout.VERTICAL);
         toolbar.setBackgroundColor(Ui.BG);
-        toolbar.setPadding(dp(8), dp(6), dp(4), dp(14));
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout urlRow = new LinearLayout(this);
+        urlRow.setOrientation(LinearLayout.HORIZONTAL);
+        urlRow.setGravity(Gravity.CENTER_VERTICAL);
+        urlRow.setPadding(dp(8), dp(6), dp(4), dp(2));
+        toolbar.addView(urlRow, new LinearLayout.LayoutParams(-1, -2));
 
         urlField = new EditText(this);
         urlField.setSingleLine(true);
@@ -287,7 +290,7 @@ public class BrowserActivity extends Activity {
             }
         });
         urlField.setOnTouchListener(this::onUrlTouch);
-        toolbar.addView(urlField, new LinearLayout.LayoutParams(0, -2, 1f));
+        urlRow.addView(urlField, new LinearLayout.LayoutParams(0, -2, 1f));
 
         ImageView plus = icon(R.drawable.ic_add, Ui.TEXT);
         plus.setOnClickListener(v -> {
@@ -296,7 +299,7 @@ public class BrowserActivity extends Activity {
         });
         LinearLayout.LayoutParams plp2 = new LinearLayout.LayoutParams(dp(40), dp(40));
         plp2.leftMargin = dp(6);
-        toolbar.addView(plus, plp2);
+        urlRow.addView(plus, plp2);
 
         tabsButton = Ui.text(this, "1", 13, Ui.TEXT);
         tabsButton.setGravity(Gravity.CENTER);
@@ -308,11 +311,32 @@ public class BrowserActivity extends Activity {
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(24), dp(24));
         tlp.leftMargin = dp(6);
         tlp.rightMargin = dp(4);
-        toolbar.addView(tabsButton, tlp);
+        urlRow.addView(tabsButton, tlp);
 
         ImageView menu = icon(R.drawable.ic_more_vert, Ui.TEXT);
         menu.setOnClickListener(v -> showMenu());
-        toolbar.addView(menu, new LinearLayout.LayoutParams(dp(44), dp(40)));
+        urlRow.addView(menu, new LinearLayout.LayoutParams(dp(44), dp(40)));
+
+        // panel nástrojů: zpět, vpřed, obnovit, zavřít panel, nový panel
+        LinearLayout tools = new LinearLayout(this);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        tools.setPadding(dp(8), 0, dp(8), dp(6));
+        navBack = toolIcon(tools, R.drawable.ic_arrow_back, v -> handleBack());
+        navForward = toolIcon(tools, R.drawable.ic_arrow_forward, v -> {
+            if (current.session != null && current.canForward) current.session.goForward();
+        });
+        toolIcon(tools, R.drawable.ic_refresh, v -> {
+            if (!isHome(current) && current.session != null) current.session.reload();
+        });
+        toolIcon(tools, R.drawable.ic_close, v -> {
+            closeTab(current);
+            if (isHome(current)) focusUrl();
+        });
+        toolIcon(tools, R.drawable.ic_note_add, v -> {
+            switchTo(newTab(HOME, current != null && current.priv));
+            focusUrl();
+        });
+        toolbar.addView(tools, new LinearLayout.LayoutParams(-1, dp(40)));
 
         // --- hledání na stránce (místo spodní lišty)
         findBar = new LinearLayout(this);
@@ -366,6 +390,26 @@ public class BrowserActivity extends Activity {
         GradientDrawable d = Ui.round(priv ? 0xFF2A1F45 : Ui.CARD, dp(20));
         d.setStroke(Math.max(1, dp(1)), priv ? 0xFF6B3FD1 : 0xFF3A3D44);
         return d;
+    }
+
+    private ImageView navBack, navForward;
+
+    /** Menší ikona v panelu nástrojů. */
+    private ImageView toolIcon(LinearLayout row, int res, View.OnClickListener click) {
+        ImageView iv = icon(res, Ui.TEXT);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setPadding(0, dp(9), 0, dp(9));
+        iv.setOnClickListener(click);
+        row.addView(iv, new LinearLayout.LayoutParams(0, -1, 1f));
+        return iv;
+    }
+
+    /** Zpět / vpřed v panelu nástrojů jen když je kam. */
+    private void updateNav() {
+        if (navBack == null || current == null) return;
+        boolean back = !isHome(current) || current.parent != null || current.external;
+        navBack.setAlpha(back ? 1f : 0.3f);
+        navForward.setAlpha(current.canForward ? 1f : 0.3f);
     }
 
     // ------------------------------------------------------------------ panely
@@ -472,6 +516,7 @@ public class BrowserActivity extends Activity {
         applyZoom(t);
         urlField.setBackground(barBg(t.priv));
         urlField.setHint(t.priv ? "Anonymní panel – hledat nebo zadat adresu" : "Hledat nebo zadat adresu");
+        updateNav();
     }
 
     private void attachView(Tab t) {
@@ -716,8 +761,6 @@ public class BrowserActivity extends Activity {
     }
 
     private void load(Tab t, String url) {
-        // Gecko úvodní about:blank do historie nezapočítá, takže Zpět by na úvodní stránku nevedlo
-        if (isHome(t) && !isHome(url)) t.fromHome = true;
         t.url = url;
         if (t.session == null) {
             ensure(t);
@@ -839,26 +882,6 @@ public class BrowserActivity extends Activity {
         Gecko.zoom(Prefs.zoomFor(this, t.pageHost));
     }
 
-    /** Ručně vyvolá nabídku správce hesel pro pole, ve kterém je kurzor. */
-    private void requestAutofill() {
-        android.view.autofill.AutofillManager am = getSystemService(android.view.autofill.AutofillManager.class);
-        if (am == null || !am.isEnabled()) {
-            Toast.makeText(this, "Není nastavená služba automatického vyplňování (Nastavení → Soukromí)", Toast.LENGTH_LONG).show();
-            return;
-        }
-        view.requestFocus();
-        // pole s kurzorem je virtuální prvek GeckoView – správci hesel se musí říct, které to je
-        GeckoSession s = current != null ? current.session : null;
-        org.mozilla.geckoview.Autofill.Node focused = s != null ? s.getAutofillSession().getFocused() : null;
-        if (focused == null) {
-            Toast.makeText(this, "Nejdřív klepni do pole pro jméno nebo heslo", Toast.LENGTH_SHORT).show();
-            am.requestAutofill(view);
-            return;
-        }
-        int id = s.getAutofillSession().dataFor(focused).getId();
-        am.requestAutofill(view, id, new android.graphics.Rect(focused.getScreenRect()));
-    }
-
     // ------------------------------------------------------------------ lišta: skrývání a přepínání panelů
 
     /** Rolování dolů lištu schová, nahoru (nebo návrat na začátek stránky) ji vrátí. */
@@ -966,7 +989,7 @@ public class BrowserActivity extends Activity {
     }
 
     /**
-     * Menu jako panel zdola: nahoře seznam funkcí (na střed, celý bez rolování),
+     * Menu jako panel zdola: nahoře seznam funkcí (názvy zarovnané k ikonám vpravo, bez rolování),
      * pod ním řádek webu, rozšíření, dlaždice a dole řada ikon.
      */
     private void showMenu() {
@@ -995,19 +1018,14 @@ public class BrowserActivity extends Activity {
         LinearLayout card = sheetCard(root);
         LinearLayout items = new LinearLayout(this);
         items.setOrientation(LinearLayout.VERTICAL);
-        if (page) {
-            sheetRow(items, R.drawable.ic_format_size, "Velikost písma", sheet, 23);
-            sheetRow(items, R.drawable.ic_search, "Najít na stránce", sheet, 5);
-        }
-        sheetRow(items, R.drawable.ic_history, "Historie", sheet, 4);
-        sheetRow(items, R.drawable.ic_visibility_off, "Nový anonymní panel", sheet, 22);
-        if (page && Prefs.autofill(this)) sheetRow(items, R.drawable.ic_key, "Vyplnit přihlášení", sheet, 14);
-        if (ubo != null) sheetRow(items, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
+        // shora dolů (nejpoužívanější dole, blízko palce)
+        if (page) sheetRow(items, R.drawable.ic_print, "Uložit jako PDF", sheet, 28);
+        if (page) sheetRow(items, R.drawable.ic_search, "Najít na stránce", sheet, 5);
         if (page && ubo != null) sheetRow(items, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
-        if (page) {
-            sheetRow(items, R.drawable.ic_print, "Tisk / uložit jako PDF", sheet, 28);
-            sheetRow(items, R.drawable.ic_open_in_new, "Otevřít v jiné aplikaci", sheet, 8);
-        }
+        if (ubo != null) sheetRow(items, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
+        sheetRow(items, R.drawable.ic_visibility_off, "Nový anonymní panel", sheet, 22);
+        sheetRow(items, R.drawable.ic_history, "Historie", sheet, 4);
+        if (page) sheetRow(items, R.drawable.ic_format_size, "Velikost písma", sheet, 23);
         items.setPadding(0, dp(6), 0, dp(6));
         card.addView(items, new LinearLayout.LayoutParams(-1, -2));
 
@@ -1175,13 +1193,15 @@ public class BrowserActivity extends Activity {
     }
 
     private TextView sheetRow(LinearLayout parent, int icon, String label, android.app.Dialog sheet, int action) {
+        // název zarovnaný doprava k ikoně, ikony v jednom sloupci
         LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER);
-        r.setPadding(dp(20), 0, dp(20), 0);
+        r.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        r.setPadding(dp(20), 0, dp(22), 0);
         r.setClickable(true);
-        TextView tv = Ui.line(this, label, 17, Ui.TEXT);
-        tv.setPadding(0, 0, dp(14), 0);
-        r.addView(tv, new LinearLayout.LayoutParams(-2, -2));
+        TextView tv = Ui.line(this, label, 15, Ui.TEXT);
+        tv.setGravity(Gravity.END);
+        tv.setPadding(0, 0, dp(16), 0);
+        r.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView iv = new ImageView(this);
         iv.setImageResource(icon);
         iv.setColorFilter(Ui.TEXT);
@@ -1190,7 +1210,7 @@ public class BrowserActivity extends Activity {
             sheet.dismiss();
             onMenu(action);
         });
-        parent.addView(r, new LinearLayout.LayoutParams(-1, dp(50)));
+        parent.addView(r, new LinearLayout.LayoutParams(-1, dp(46)));
         return tv;
     }
 
@@ -1232,11 +1252,6 @@ public class BrowserActivity extends Activity {
                 send.putExtra(Intent.EXTRA_TEXT, url);
                 startActivity(Intent.createChooser(send, null));
                 return true;
-            case 8:
-                if (isHome(current)) return true;
-                Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-                startActivity(Intent.createChooser(open, null));
-                return true;
             case 9:
                 closeTab(current);
                 if (isHome(current)) focusUrl();
@@ -1252,9 +1267,6 @@ public class BrowserActivity extends Activity {
                 }
                 return true;
             }
-            case 14:
-                requestAutofill();
-                return true;
             case 15:
                 startActivityForResult(new Intent(this, DownloadsActivity.class), REQ_DOWNLOADS);
                 return true;
@@ -1659,19 +1671,27 @@ public class BrowserActivity extends Activity {
             moveTaskToBack(true);
         } else if (current.canBack && current.session != null) {
             current.session.goBack();
-        } else if (current.fromHome && current.session != null) {
-            current.fromHome = false;
-            current.url = HOME;
-            current.session.loadUri(HOME);
-            updateHome();
-            showUrl();
         } else if (current.parent != null) {
             closeTab(current);
         } else if (current.external) {
             closeTab(current);
             moveTaskToBack(true);
         } else {
-            moveTaskToBack(true);
+            // začátek historie (i chybová / offline stránka): na úvodní stránku, ne pryč z aplikace
+            goHome(current);
+        }
+    }
+
+    /** Panel přejde na úvodní stránku (Rychlý přístup). */
+    private void goHome(Tab t) {
+        t.url = HOME;
+        t.pageHost = null;
+        if (t.session != null) t.session.loadUri(HOME);
+        if (t == current) {
+            progress.setVisibility(View.GONE);
+            updateHome();
+            showUrl();
+            updateNav();
         }
     }
 
@@ -1738,6 +1758,7 @@ public class BrowserActivity extends Activity {
         @Override
         public void onCanGoForward(GeckoSession session, boolean can) {
             tab.canForward = can;
+            if (tab == current) updateNav();
         }
 
         @Override
@@ -1786,6 +1807,7 @@ public class BrowserActivity extends Activity {
         if (tab == current) {
             showUrl();
             updateHome();
+            updateNav();
         }
     }
 
