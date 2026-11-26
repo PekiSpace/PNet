@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "PBrowser",
-  "version": "1.4",
-  "description": "Vestavěný pomocník PBrowseru: videa, ikony webů, opravy pro X.",
+  "version": "1.5",
+  "description": "Vestavěný pomocník PBrowseru: obraz v obraze, ikony webů, reklamy na X.",
   "browser_specific_settings": {
     "gecko": {
       "id": "pbrowser@peki.cz"
@@ -23,7 +23,6 @@
     "nativeMessaging",
     "nativeMessagingFromContent",
     "geckoViewAddons",
-    "tabs",
     "webRequest",
     "webRequestBlocking",
     "<all_urls>"

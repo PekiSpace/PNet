@@ -1,12 +1,9 @@
-// PBrowser – vestavěný pomocník (ve stránce): videa, obraz v obraze, ikona webu.
+// PBrowser – vestavěný pomocník (ve stránce): obraz v obraze a ikona webu.
 // S aplikací mluví přímo (native messaging z obsahu) – každý panel má vlastní spojení.
 "use strict";
 (function () {
   if (window.__pbHelper) return;
   window.__pbHelper = true;
-
-  // X / Twitter: videa zachytává pozadí z odpovědí sítě (do stránky se nesahá)
-  const isX = /(^|\.)(x|twitter)\.com$/.test(location.hostname);
 
   // naposledy podržený prvek (dlouhý stisk = contextmenu)
   let lastTarget = null, lastX = 0, lastY = 0;
@@ -34,71 +31,9 @@
     return null;
   }
 
-  function tweetOf(v) {
-    const art = v && v.closest ? v.closest("article") : null;
-    if (!art) return "";
-    for (const a of art.querySelectorAll('a[href*="/status/"]')) {
-      const m = /\/status\/(\d+)/.exec(a.getAttribute("href"));
-      if (m) return m[1];
-    }
-    return "";
-  }
-
-  function domVideos() {
-    const out = [], seen = new Set();
-    for (const v of document.querySelectorAll("video")) {
-      const l = [v.currentSrc || v.src];
-      for (const s of v.querySelectorAll("source")) l.push(s.src);
-      for (const u of l) {
-        if (u && /^https?:/.test(u) && !seen.has(u)) {
-          seen.add(u);
-          out.push({ url: u, text: document.title.slice(0, 90), w: v.videoWidth, h: v.videoHeight,
-            dur: Math.round((v.duration || 0) * 1000) });
-        }
-      }
-    }
-    return out;
-  }
-
-  /** Videa z dat X, která si pozadí poznamenalo pro tenhle panel (nejnovější první). */
-  async function xVideos() {
-    // co zachytilo pozadí z odpovědí sítě
-    let bg = { has: false, list: [] };
-    try {
-      bg = (await browser.runtime.sendMessage({ type: "xvideos", x: isX })) || bg;
-    } catch (e) {}
-    const list = [], seen = new Set();
-    for (const v of bg.list || []) if (v && !seen.has(v.url)) { seen.add(v.url); list.push(v); }
-    return { has: isX || bg.has, list: list };
-  }
-
-  async function videos() {
-    const x = await xVideos();
-    const out = [], seen = new Set();
-    for (const v of x.list) if (!seen.has(v.url)) { seen.add(v.url); out.push(v); }
-    for (const v of domVideos()) if (!seen.has(v.url)) { seen.add(v.url); out.push(v); }
-    return out;
-  }
-
-  async function videoAt() {
-    const v = videoUnderPress();
-    const x = await xVideos();
-    if (!v) return { found: false, hasX: x.has, x: [] };
-    window.__pbPip = v;
-    const src = v.currentSrc || v.src || "";
-    const tweet = tweetOf(v);
-    return {
-      found: true,
-      src: /^https?:/.test(src) ? src : "",
-      tweet: tweet,
-      hasX: x.has,
-      x: tweet ? x.list.filter((e) => e.tweet === tweet) : []
-    };
-  }
-
-  /** Video na celou obrazovku (aplikace pak přepne do okénka). */
+  /** Video na celou obrazovku (aplikace pak přepne do okénka). {@code marked} = video pod prstem. */
   function pip(marked) {
-    let best = marked ? (window.__pbPip || null) : null;
+    let best = marked ? videoUnderPress() : null;
     if (!best) {
       for (const v of document.querySelectorAll("video")) {
         if (!best || (!v.paused && best.paused) || v.clientWidth * v.clientHeight > best.clientWidth * best.clientHeight) best = v;
@@ -110,10 +45,8 @@
     return { found: true, w: best.videoWidth, h: best.videoHeight };
   }
 
-  async function handle(msg) {
+  function handle(msg) {
     switch (msg.cmd) {
-      case "videos": return await videos();
-      case "videoAt": return await videoAt();
       case "pip": return pip(!!msg.marked);
       default: return { error: "neznámý příkaz " + msg.cmd };
     }
@@ -131,11 +64,11 @@
       retry();
       return;
     }
-    port.onMessage.addListener(async (msg) => {
+    port.onMessage.addListener((msg) => {
       if (!msg || msg.id === undefined) return;
       let result = null;
       try {
-        result = await handle(msg);
+        result = handle(msg);
       } catch (e) {
         result = { error: String(e) };
       }

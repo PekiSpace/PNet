@@ -20,8 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Vestavěné rozšíření PBrowseru (assets/pbhelper): hledání videí, obraz v obraze, ikony webů,
- * videa a reklamy na X. Aplikace s ním mluví přes native messaging „pbrowser“:
+ * Vestavěné rozšíření PBrowseru (assets/pbhelper): obraz v obraze, ikony webů, reklamy na X. Aplikace s ním mluví přes native messaging „pbrowser“:
  * se stránkou v každém panelu zvlášť (příkazy), s pozadím jedním spojením (ikony webů).
  */
 final class Helper {
@@ -67,7 +66,7 @@ final class Helper {
                     p.setDelegate(portDelegate);
                 }
             }, APP);
-            // i v anonymních panelech (videa); ikony se tam neukládají
+            // i v anonymních panelech (obraz v obraze); ikony se tam neukládají
             runtime.getWebExtensionController().setAllowedInPrivateBrowsing(e, true);
             for (GeckoSession s : waiting) attach(s);
             waiting.clear();
@@ -119,7 +118,7 @@ final class Helper {
         }
     };
 
-    /** Příkaz pro stránku v panelu (videos, videoAt, pip). Výsledek null = stránka neodpověděla. */
+    /** Příkaz pro stránku v panelu (pip). Výsledek null = stránka neodpověděla. */
     void request(GeckoSession s, JSONObject msg, Result done) {
         WebExtension.Port port = s == null ? null : ports.get(s);
         if (port == null) {

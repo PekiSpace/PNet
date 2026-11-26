@@ -149,7 +149,6 @@ final class Downloader {
 
         InputStream body = response.body;
         String finalMime = mime;
-        long finalTotal = total;
         io.execute(() -> {
             boolean ok = false;
             try {
@@ -205,7 +204,6 @@ final class Downloader {
             main.post(() -> Toast.makeText(app, done ? "Staženo: " + name : "Stažení se nepovedlo: " + name,
                     Toast.LENGTH_SHORT).show());
             if (ok && it.uri != null) notifyDone(app, it);
-            if (finalTotal < 0) progress.remove(it.id);
         });
     }
 

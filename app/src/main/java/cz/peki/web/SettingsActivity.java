@@ -376,7 +376,7 @@ public class SettingsActivity extends Activity {
         } else if (req == REQ_RESTORE) {
             new AlertDialog.Builder(this)
                     .setTitle("Obnovit ze zálohy?")
-                    .setMessage("Nastavení, filtry a rozšíření se nahradí zálohou, oblíbené se přidají k současným. Aplikace se pak spustí znovu.")
+                    .setMessage("Nastavení se nahradí zálohou, oblíbené se přidají k současným. Aplikace se pak spustí znovu.")
                     .setPositiveButton("Obnovit", (d, w) -> {
                         try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
                             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();

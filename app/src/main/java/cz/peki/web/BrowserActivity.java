@@ -451,7 +451,7 @@ public class BrowserActivity extends Activity {
         });
         s.setMediaSessionDelegate(new Media(t));
         s.setSelectionActionDelegate(new BasicSelectionActionDelegate(this));
-        helper.attach(s);       // videa, obraz v obraze
+        helper.attach(s);       // obraz v obraze
         t.session = s;
         return s;
     }
@@ -869,7 +869,7 @@ public class BrowserActivity extends Activity {
         Gecko.apply(this);
         // vyplňování ze správce hesel (systémová služba automatického vyplňování)
         // GeckoView sama důležitost pro automatické vyplňování nenastavuje – bez toho ji Android
-        // do struktury pro správce hesel nemusí zahrnout (WebView verze to měla taky)
+        // do struktury pro správce hesel nemusí zahrnout
         boolean af = Prefs.autofill(this);
         view.setImportantForAutofill(af ? View.IMPORTANT_FOR_AUTOFILL_YES : View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         view.setAutofillEnabled(af);
@@ -1209,10 +1209,6 @@ public class BrowserActivity extends Activity {
         String url = current.url();
         GeckoSession s = current.session;
         switch (action) {
-            case 3:
-                switchTo(newTab(HOME));
-                focusUrl();
-                return true;
             case 4:
                 startActivityForResult(new Intent(this, HistoryActivity.class), REQ_HISTORY);
                 return true;
@@ -1447,7 +1443,7 @@ public class BrowserActivity extends Activity {
         }, e -> Toast.makeText(this, "Tisk se nepovedl", Toast.LENGTH_SHORT).show());
     }
 
-    // ------------------------------------------------------------------ stahování videí
+    // ------------------------------------------------------------------ podržení prstu
 
     /** Kontextová nabídka při podržení: odkaz, obrázek, video. */
     private void contextMenu(Tab t, GeckoSession.ContentDelegate.ContextElement el) {
@@ -1485,7 +1481,14 @@ public class BrowserActivity extends Activity {
         }
         if (el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO) {
             labels.add("Stáhnout video");
-            acts.add(() -> downloadVideoAt(t, src));
+            acts.add(() -> {
+                if (src != null && (src.startsWith("http://") || src.startsWith("https://"))) {
+                    Downloader.url(this, src, null, "video/mp4", null);
+                } else {
+                    // MSE / blob: web posílá video po kouscích, celý soubor neexistuje
+                    Toast.makeText(this, "Tohle video web posílá po kouscích – stáhnout nejde", Toast.LENGTH_LONG).show();
+                }
+            });
             labels.add("Obraz v obraze");
             acts.add(() -> startPip(true));
         }
@@ -1501,81 +1504,6 @@ public class BrowserActivity extends Activity {
         android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         cm.setPrimaryClip(android.content.ClipData.newPlainText("odkaz", text));
         Toast.makeText(this, "Zkopírováno", Toast.LENGTH_SHORT).show();
-    }
-
-    /** Video pod prstem: na X podle příspěvku z dat timeline, jinde přímo jeho adresa. */
-    private void downloadVideoAt(Tab t, String src) {
-        helper.request(t.session, "videoAt", r -> {
-            String err = Helper.errorOf(r);
-            if (err != null) {
-                Toast.makeText(this, "Video: " + err, Toast.LENGTH_LONG).show();
-                return;
-            }
-            JSONObject o = r instanceof JSONObject ? (JSONObject) r : new JSONObject();
-            JSONArray xs = o.optJSONArray("x");
-            String s = o.optString("src", "");
-            if (s.isEmpty() && src != null && src.startsWith("http")) s = src;
-            if (xs != null && xs.length() == 1) {
-                downloadXVideo(xs.optJSONObject(0));
-            } else if ((xs != null && xs.length() > 1) || s.isEmpty()) {
-                findVideos();
-            } else {
-                Downloader.url(this, s, null, "video/mp4", null);
-            }
-        });
-    }
-
-    private void downloadXVideo(JSONObject o) {
-        String name = null;
-        if (!o.optString("tweet").isEmpty()) {
-            name = "x_" + o.optString("user").replaceAll("[^A-Za-z0-9_]", "") + "_" + o.optString("tweet") + ".mp4";
-        }
-        Downloader.url(this, o.optString("url"), null, "video/mp4", name);
-    }
-
-    /** Najde videa na stránce (na X z dat timeline, jinde z prvků video) a nabídne stažení. */
-    private void findVideos() {
-        Tab t = current;
-        helper.request(t.session, "videos", result -> {
-            String err = Helper.errorOf(result);
-            if (err != null) {
-                Toast.makeText(this, "Video: " + err, Toast.LENGTH_LONG).show();
-                return;
-            }
-            List<JSONObject> videos = new ArrayList<>();
-            if (result instanceof JSONArray) {
-                JSONArray a = (JSONArray) result;
-                for (int i = 0; i < a.length(); i++) {
-                    JSONObject o = a.optJSONObject(i);
-                    if (o != null) videos.add(o);
-                }
-            }
-            if (videos.isEmpty()) {
-                boolean x = t.pageHost != null && (t.pageHost.endsWith("x.com") || t.pageHost.endsWith("twitter.com"));
-                Toast.makeText(this, x ? "Zatím žádné video – otevři příspěvek s videem (nebo stránku obnov)"
-                        : "Na stránce není video ke stažení", Toast.LENGTH_LONG).show();
-                return;
-            }
-            String[] labels = new String[videos.size()];
-            for (int i = 0; i < videos.size(); i++) {
-                JSONObject o = videos.get(i);
-                StringBuilder b = new StringBuilder();
-                if (!o.optString("user").isEmpty()) b.append('@').append(o.optString("user")).append(": ");
-                String text = o.optString("text");
-                b.append(text.isEmpty() ? "video" : text);
-                b.append("\n");
-                if (o.optInt("h") > 0) b.append(o.optInt("w")).append('×').append(o.optInt("h")).append(" · ");
-                long ms = o.optLong("dur");
-                if (ms > 0) b.append(ms / 60000).append(':').append(String.format(java.util.Locale.ROOT, "%02d", (ms / 1000) % 60));
-                if (o.optBoolean("gif")) b.append(" GIF");
-                labels[i] = b.toString().trim();
-            }
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("Stáhnout video")
-                    .setItems(labels, (d, w) -> downloadXVideo(videos.get(w)))
-                    .setNegativeButton("Zavřít", null)
-                    .show();
-        });
     }
 
     // ------------------------------------------------------------------ hledání na stránce
@@ -3064,12 +2992,9 @@ public class BrowserActivity extends Activity {
 
     // ------------------------------------------------------------------ životní cyklus a uložení panelů
 
-    private boolean isResumed;
-
     @Override
     protected void onPause() {
         super.onPause();
-        isResumed = false;
         saveSession();
         Tab t = current;
         if (t == null || t.session == null) return;
@@ -3088,7 +3013,6 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        isResumed = true;
         MediaService.stop(this);
         Addons.setTop(this);
         if (current != null && current.session != null && current.session.isOpen()) current.session.setActive(true);

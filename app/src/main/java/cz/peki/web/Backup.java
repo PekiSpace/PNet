@@ -6,13 +6,7 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
@@ -23,7 +17,7 @@ import java.util.Set;
  * Formát je stejný jako u PBrowseru nad WebView – jde obnovit i jeho záloha (filtry a skripty se přeskočí).
  */
 final class Backup {
-    private static final String[] PREFS = {"settings", "zoom", "home", "perms"};
+    private static final String[] PREFS = {"settings", "zoom", "perms"};
 
     private Backup() {
     }
@@ -96,28 +90,5 @@ final class Backup {
             }
         }
         ed.commit();
-    }
-
-    private static String safe(String name) {
-        return name.replaceAll("[^A-Za-z0-9._-]", "_");
-    }
-
-    private static String read(File f) {
-        if (!f.exists()) return null;
-        try (InputStream in = new FileInputStream(f)) {
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
-            return b.toString("UTF-8");
-        } catch (IOException e) {
-            return null;
-        }
-    }
-
-    private static void write(File f, String text) throws IOException {
-        try (FileOutputStream out = new FileOutputStream(f)) {
-            out.write(text.getBytes(StandardCharsets.UTF_8));
-        }
     }
 }

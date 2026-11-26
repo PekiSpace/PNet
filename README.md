@@ -6,8 +6,8 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 - panely jako mřížka s náhledy, zvlášť normální a anonymní; odkazy s `target=_blank` otevírají nový panel (Zpět ho zavře); otevřené panely se pamatují a načítají se až při zobrazení
 - blokování reklam obstarává **uBlock Origin** jako normální rozšíření (přibalený `app/src/main/assets/ublock_origin.xpi`, instaluje se při prvním spuštění). V menu je u webu jeho ikona s počtem zablokovaných, „Blokování reklam“ otevře jeho nastavení a „Zablokované požadavky“ jeho záznamník
 - další rozšíření z podepsaných .xpi: menu → Rozšíření → Načíst ze souboru, nebo rovnou z addons.mozilla.org (tlačítko Přidat do Firefoxu). Uživatelské skripty a styly přes Violentmonkey / Stylus
-- vestavěný pomocník `assets/pbhelper` (vlastní rozšíření, mluví s aplikací přes native messaging): hledání videí a obraz v obraze, ikony webů, videa z X a vyhazování sponzorovaných příspěvků přímo z odpovědí API X
-- dlouhý stisk na odkazu / obrázku / videu: nabídka (nový panel, anonymní panel, kopírovat, sdílet, stáhnout, obraz v obraze)
+- vestavěný pomocník `assets/pbhelper` (vlastní rozšíření, mluví s aplikací přes native messaging): obraz v obraze, ikony webů, vyhazování sponzorovaných příspěvků přímo z odpovědí API X
+- dlouhý stisk na odkazu / obrázku / videu: nabídka (nový panel, anonymní panel, kopírovat, sdílet, stáhnout, obraz v obraze; videa jen s přímým odkazem na soubor)
 - vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování, např. Proton Pass) – nabídka po klepnutí do pole
 - oblíbené se složkami (hvězdička v menu), úpravy, přesuny, pořadí; import a export HTML (Firefox, Waterfox, Chrome, Brave …)
 - úvodní stránka nového panelu: dlaždice ze složky Rychlý přístup s ikonami webů

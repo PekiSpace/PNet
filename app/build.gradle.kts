@@ -3,8 +3,8 @@ plugins {
 }
 
 /** PBrowser nad GeckoView (jádro Firefoxu) s přibaleným uBlock Origin. */
-val appVersionCode = 22
-val appVersionName = "0.22"
+val appVersionCode = 23
+val appVersionName = "0.23"
 
 the<BasePluginExtension>().archivesName.set("PBrowser-$appVersionName")
 
