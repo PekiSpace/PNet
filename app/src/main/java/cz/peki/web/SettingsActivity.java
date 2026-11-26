@@ -36,7 +36,7 @@ public class SettingsActivity extends Activity {
         SEARCH("Vyhledávání", "Vyhledávač, návrhy, panely"),
         PRIVACY("Soukromí", "Cookies, historie, mazání dat"),
         LOOK("Vzhled a ovládání", "Lišta, písmo, tmavé weby"),
-        CONTENT("Obsah webů", "JavaScript, vyskakovací okna, verze pro počítač");
+        CONTENT("Obsah webů", "JavaScript, vyskakovací okna, schované prvky");
 
         final String title, subtitle;
 
@@ -333,6 +333,20 @@ public class SettingsActivity extends Activity {
         note(c, "Projeví se po novém spuštění aplikace (zavři ji v přehledu aplikací).");
         toggle(c, "Nové panely ve verzi pro počítač", Prefs.desktop(this), v -> put(Prefs.DESKTOP, v));
 
+        c = card("Schované prvky");
+        note(c, "Prvky schované přes menu → Schovat prvek, podle webu. Klepnutím je na webu zase ukážeš.");
+        android.content.SharedPreferences hidden = Prefs.hidden(this);
+        java.util.List<String> hosts = new java.util.ArrayList<>(hidden.getAll().keySet());
+        java.util.Collections.sort(hosts);
+        if (hosts.isEmpty()) note(c, "Zatím nic.");
+        for (String h : hosts) {
+            int n = Prefs.hiddenFor(this, h).size();
+            button(c, h + " · " + n + (n == 1 ? " prvek" : n < 5 ? " prvky" : " prvků") + "  ✕", false, () -> {
+                hidden.edit().remove(h).apply();
+                showSection(Section.CONTENT);
+            });
+        }
+
         c = card("Video a zvuk");
         toggle(c, "Přehrávat zvuk na pozadí", Prefs.bgAudio(this), v -> {
             put(Prefs.BG_AUDIO, v);
@@ -341,8 +355,8 @@ public class SettingsActivity extends Activity {
                 requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 30);
             }
         });
-        note(c, "Hudba a podcasty hrají dál i po odchodu z aplikace (s oznámením, kde jde přehrávání pozastavit).");
-        note(c, "Video na celou obrazovku přejde při odchodu z aplikace do okénka (obraz v obraze). Ručně: menu → Obraz v obraze.");
+        note(c, "Hudba a podcasty hrají dál i po odchodu z aplikace. Ovládání (přehrát, pozastavit, posun) je v oznámení a na zamčené obrazovce.");
+        note(c, "Video na celou obrazovku přejde při odchodu z aplikace do okénka (obraz v obraze). Ručně: podrž prst na videu → Obraz v obraze.");
     }
 
     /** Systémová obrazovka výběru služby automatického vyplňování (nemá veřejnou akci – zkouší se postupně). */

@@ -88,7 +88,8 @@ public class BrowserActivity extends Activity {
         int scrollY;
         MediaSession media;
         boolean playing;
-        String mediaTitle;
+        String mediaTitle, mediaArtist;
+        double mediaDuration;
         boolean started;            // už začala načítat skutečná stránka (ne úvodní about:blank)
         String state;               // historie panelu od Gecka (JSON) – pro obnovení po restartu
         final Map<String, WebExtension.Action> actions = new HashMap<>();
@@ -297,6 +298,12 @@ public class BrowserActivity extends Activity {
             switchTo(newTab(HOME));
             focusUrl();
         });
+        plus.setOnLongClickListener(v -> {
+            // podržení: rovnou anonymní panel
+            switchTo(newTab(HOME, true));
+            focusUrl();
+            return true;
+        });
         LinearLayout.LayoutParams plp2 = new LinearLayout.LayoutParams(dp(40), dp(40));
         plp2.leftMargin = dp(6);
         urlRow.addView(plus, plp2);
@@ -394,6 +401,12 @@ public class BrowserActivity extends Activity {
 
     private ImageView navBack, navForward;
 
+    /** Anonymní panel: žádné snímky obrazovky ani náhled v přehledu aplikací. */
+    private void setSecure(boolean on) {
+        if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
     /** Menší ikona v panelu nástrojů. */
     private ImageView toolIcon(LinearLayout row, int res, View.OnClickListener click) {
         ImageView iv = icon(res, Ui.TEXT);
@@ -450,7 +463,7 @@ public class BrowserActivity extends Activity {
             }
         });
         s.setMediaSessionDelegate(new Media(t));
-        s.setSelectionActionDelegate(new BasicSelectionActionDelegate(this));
+        s.setSelectionActionDelegate(new Selection(t));
         helper.attach(s);       // obraz v obraze
         t.session = s;
         return s;
@@ -505,6 +518,7 @@ public class BrowserActivity extends Activity {
             controller.setTabActive(current.session, false);
         }
         current = t;
+        setSecure(t.priv);
         ensure(t);
         attachView(t);
         progress.setVisibility(t.progress < 100 && !isHome(t) ? View.VISIBLE : View.GONE);
@@ -612,7 +626,10 @@ public class BrowserActivity extends Activity {
         TextView closeAll = Ui.text(this, "Zavřít vše", 14, Ui.WARN);
         closeAll.setPadding(dp(10), dp(10), dp(10), dp(10));
         head.addView(closeAll);
-        head.addView(Ui.iconButton(this, "✕", v -> tabsOverlay.setVisibility(View.GONE)));
+        head.addView(Ui.iconButton(this, "✕", v -> {
+            tabsOverlay.setVisibility(View.GONE);
+            setSecure(current != null && current.priv);
+        }));
         col.addView(head);
 
         ScrollView scroll = new ScrollView(this);
@@ -626,6 +643,7 @@ public class BrowserActivity extends Activity {
         boolean[] priv = {showPriv};
         fill[0] = () -> {
             grid.removeAllViews();
+            setSecure(priv[0] || (current != null && current.priv));
             tabN.setBackground(Ui.round(priv[0] ? Ui.CARD_HI : Ui.ACCENT, dp(18)));
             tabA.setBackground(Ui.round(priv[0] ? PRIV : Ui.CARD_HI, dp(18)));
             LinearLayout row = null;
@@ -740,6 +758,85 @@ public class BrowserActivity extends Activity {
         card.setOnClickListener(v -> {
             switchTo(t);
             tabsOverlay.setVisibility(View.GONE);
+        });
+        // tah do strany = zavřít panel
+        float[] down = new float[2];
+        boolean[] swiping = {false};
+        card.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    down[0] = ev.getRawX();
+                    down[1] = ev.getRawY();
+                    swiping[0] = false;
+                    return false;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = ev.getRawX() - down[0], dy = ev.getRawY() - down[1];
+                    if (!swiping[0] && Math.abs(dx) > dp(16) && Math.abs(dx) > 1.5f * Math.abs(dy)) {
+                        swiping[0] = true;
+                        v.cancelLongPress();
+                        v.setPressed(false);
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    if (!swiping[0]) return false;
+                    v.setTranslationX(dx);
+                    v.setAlpha(1f - Math.min(0.8f, Math.abs(dx) / v.getWidth()));
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (!swiping[0]) return false;
+                    swiping[0] = false;
+                    float dx = ev.getRawX() - down[0];
+                    if (ev.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(dx) > v.getWidth() * 0.35f) {
+                        v.animate().translationX(dx > 0 ? v.getWidth() * 1.2f : -v.getWidth() * 1.2f).alpha(0f).setDuration(150)
+                                .withEndAction(() -> {
+                                    closeTab(t);
+                                    if (tabsOverlay.getVisibility() == View.VISIBLE) refresh.run();
+                                });
+                    } else {
+                        v.animate().translationX(0).alpha(1f).setDuration(150).withEndAction(null);
+                    }
+                    return true;
+                }
+            }
+            return false;
+        });
+        // podržení a přetažení na jiný panel = změna pořadí
+        card.setOnLongClickListener(v -> {
+            v.startDragAndDrop(android.content.ClipData.newPlainText("panel", ""), new View.DragShadowBuilder(v), t, 0);
+            v.setAlpha(0.4f);
+            return true;
+        });
+        card.setOnDragListener((v, e) -> {
+            Object src = e.getLocalState();
+            switch (e.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_STARTED:
+                    return src instanceof Tab;
+                case android.view.DragEvent.ACTION_DRAG_ENTERED:
+                    if (src != t) v.setScaleX(0.94f);
+                    if (src != t) v.setScaleY(0.94f);
+                    return true;
+                case android.view.DragEvent.ACTION_DRAG_EXITED:
+                    v.setScaleX(1f);
+                    v.setScaleY(1f);
+                    return true;
+                case android.view.DragEvent.ACTION_DROP:
+                    v.setScaleX(1f);
+                    v.setScaleY(1f);
+                    if (src instanceof Tab && src != t && tabs.contains(src)) {
+                        int to = tabs.indexOf(t);
+                        tabs.remove(src);
+                        tabs.add(to, (Tab) src);
+                        main.post(refresh);
+                    }
+                    return true;
+                case android.view.DragEvent.ACTION_DRAG_ENDED:
+                    v.setAlpha(1f);
+                    v.setScaleX(1f);
+                    v.setScaleY(1f);
+                    return true;
+            }
+            return true;
         });
         return card;
     }
@@ -1022,6 +1119,7 @@ public class BrowserActivity extends Activity {
         if (page) sheetRow(items, R.drawable.ic_print, "Uložit jako PDF", sheet, 28);
         if (page) sheetRow(items, R.drawable.ic_search, "Najít na stránce", sheet, 5);
         if (page && ubo != null) sheetRow(items, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
+        if (page) sheetRow(items, R.drawable.ic_block, "Schovat prvek", sheet, 29);
         if (ubo != null) sheetRow(items, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
         sheetRow(items, R.drawable.ic_visibility_off, "Nový anonymní panel", sheet, 22);
         sheetRow(items, R.drawable.ic_history, "Historie", sheet, 4);
@@ -1267,6 +1365,9 @@ public class BrowserActivity extends Activity {
             case 23:
                 askZoom();
                 return true;
+            case 29:
+                pickElement();
+                return true;
             case 28:
                 print(current);
                 return true;
@@ -1307,7 +1408,7 @@ public class BrowserActivity extends Activity {
         homeSection(col, Bookmarks.QUICK, v -> onMenu(20));
         LinearLayout grid = homeGrid(col);
         for (Bookmarks.Item f : favs) {
-            homeTile(grid, f.title, f.url, () -> new android.app.AlertDialog.Builder(this)
+            homeTile(grid, f.title, f.url, f.id, () -> new android.app.AlertDialog.Builder(this)
                     .setTitle(f.title)
                     .setItems(new String[]{"Otevřít v novém panelu", "Odebrat z Rychlého přístupu"}, (d, w) -> {
                         if (w == 0) switchTo(newTab(f.url));
@@ -1343,7 +1444,7 @@ public class BrowserActivity extends Activity {
                 LinearLayout rg = homeGrid(col);
                 for (HistoryDb.Entry e : recent) {
                     String label = e.title == null || e.title.isEmpty() ? displayUrl(Uri.parse(e.url).getHost()) : e.title;
-                    homeTile(rg, label, e.url, () -> new android.app.AlertDialog.Builder(this)
+                    homeTile(rg, label, e.url, -1, () -> new android.app.AlertDialog.Builder(this)
                             .setTitle(label)
                             .setItems(new String[]{"Otevřít v novém panelu", "Smazat z historie"}, (d, w) -> {
                                 if (w == 0) switchTo(newTab(e.url));
@@ -1381,7 +1482,8 @@ public class BrowserActivity extends Activity {
         return g;
     }
 
-    private void homeTile(LinearLayout grid, String label, String url, Runnable longPress) {
+    /** Dlaždice; {@code bookmarkId} ≥ 0 = Rychlý přístup (podržením a přetažením jde přesunout). */
+    private void homeTile(LinearLayout grid, String label, String url, long bookmarkId, Runnable longPress) {
         LinearLayout row = grid.getChildCount() == 0 ? null : (LinearLayout) grid.getChildAt(grid.getChildCount() - 1);
         if (row == null || row.getChildCount() >= 4) {
             row = new LinearLayout(this);
@@ -1416,10 +1518,46 @@ public class BrowserActivity extends Activity {
             urlField.clearFocus();
             load(current, url);
         });
-        t.setOnLongClickListener(v -> {
-            longPress.run();
-            return true;
-        });
+        if (bookmarkId < 0) {
+            t.setOnLongClickListener(v -> {
+                longPress.run();
+                return true;
+            });
+        } else {
+            // podržení: přetáhnout na jinou dlaždici = přesun; pustit na místě = nabídka
+            t.setOnLongClickListener(v -> {
+                v.startDragAndDrop(android.content.ClipData.newPlainText("dlaždice", ""), new View.DragShadowBuilder(v), bookmarkId, 0);
+                v.setAlpha(0.4f);
+                return true;
+            });
+            t.setOnDragListener((v, e) -> {
+                Object src = e.getLocalState();
+                switch (e.getAction()) {
+                    case android.view.DragEvent.ACTION_DRAG_STARTED:
+                        return src instanceof Long;
+                    case android.view.DragEvent.ACTION_DRAG_ENTERED:
+                        v.setBackground(Ui.round(0xFF1E2026, dp(14)));
+                        return true;
+                    case android.view.DragEvent.ACTION_DRAG_EXITED:
+                        v.setBackground(null);
+                        return true;
+                    case android.view.DragEvent.ACTION_DROP:
+                        v.setBackground(null);
+                        if (src instanceof Long && (Long) src != bookmarkId) {
+                            Bookmarks.get(this).moveTo((Long) src, bookmarkId);
+                            main.post(this::updateHome);
+                        } else {
+                            main.post(longPress);
+                        }
+                        return true;
+                    case android.view.DragEvent.ACTION_DRAG_ENDED:
+                        v.setAlpha(1f);
+                        v.setBackground(null);
+                        return true;
+                }
+                return true;
+            });
+        }
         row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
     }
 
@@ -1504,6 +1642,21 @@ public class BrowserActivity extends Activity {
         android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         cm.setPrimaryClip(android.content.ClipData.newPlainText("odkaz", text));
         Toast.makeText(this, "Zkopírováno", Toast.LENGTH_SHORT).show();
+    }
+
+    // ------------------------------------------------------------------ schovávání prvků
+
+    /** Výběr prvku na stránce: klepnutím označit, Větší/Menší upravit, Schovat – pravidlo se pamatuje pro web. */
+    private void pickElement() {
+        JSONObject msg = new JSONObject();
+        try {
+            msg.put("cmd", "pick");
+        } catch (Exception ignored) {
+        }
+        helper.request(current != null ? current.session : null, msg, r -> {
+            String err = Helper.errorOf(r);
+            if (err != null) Toast.makeText(this, "Schovat prvek: " + err, Toast.LENGTH_LONG).show();
+        });
     }
 
     // ------------------------------------------------------------------ hledání na stránce
@@ -1971,6 +2124,64 @@ public class BrowserActivity extends Activity {
         }
     }
 
+    private static final String ACTION_SEARCH = "cz.peki.web.SEARCH";
+
+    /** Nabídka u označeného textu: navíc „Hledat“ (otevře vyhledávání v novém panelu). */
+    private final class Selection extends BasicSelectionActionDelegate {
+        private final Tab tab;
+
+        Selection(Tab tab) {
+            super(BrowserActivity.this);
+            this.tab = tab;
+        }
+
+        @Override
+        protected String[] getAllActions() {
+            String[] a = super.getAllActions();
+            String[] b = java.util.Arrays.copyOf(a, a.length + 1);
+            b[a.length] = ACTION_SEARCH;
+            return b;
+        }
+
+        @Override
+        protected boolean isActionAvailable(String id) {
+            if (ACTION_SEARCH.equals(id)) {
+                return mSelection != null && mSelection.text != null && !mSelection.text.trim().isEmpty();
+            }
+            return super.isActionAvailable(id);
+        }
+
+        @Override
+        protected void prepareAction(String id, android.view.MenuItem item) {
+            if (ACTION_SEARCH.equals(id)) {
+                item.setTitle("Hledat");
+                return;
+            }
+            super.prepareAction(id, item);
+        }
+
+        @Override
+        protected boolean performAction(String id, android.view.MenuItem item) {
+            if (!ACTION_SEARCH.equals(id)) return super.performAction(id, item);
+            String q = mSelection != null ? mSelection.text : null;
+            if (mActionMode != null) mActionMode.finish();
+            if (q == null || q.trim().isEmpty()) return true;
+            String url;
+            try {
+                url = Prefs.searchUrl(BrowserActivity.this) + URLEncoder.encode(q.trim(), "UTF-8");
+            } catch (UnsupportedEncodingException e) {
+                return true;
+            }
+            Tab n = newTab(url, tab.priv);
+            n.parent = tab;
+            switchTo(n);
+            return true;
+        }
+    }
+
+    /** Panel, jehož zvuk hraje na pozadí (ovládání z oznámení a zamčené obrazovky). */
+    private Tab bgTab;
+
     private final class Media implements MediaSession.Delegate {
         private final Tab tab;
 
@@ -1991,23 +2202,40 @@ public class BrowserActivity extends Activity {
 
         @Override
         public void onMetadata(GeckoSession session, MediaSession ms, MediaSession.Metadata meta) {
-            if (meta != null) tab.mediaTitle = meta.title;
+            if (meta == null) return;
+            tab.mediaTitle = meta.title;
+            tab.mediaArtist = meta.artist;
+            if (tab == bgTab) {
+                MediaService.title = mediaTitle(tab);
+                MediaService.artist = meta.artist;
+                MediaService.update(BrowserActivity.this, tab.playing, -1, -1, -1);
+            }
+        }
+
+        @Override
+        public void onPositionState(GeckoSession session, MediaSession ms, MediaSession.PositionState state) {
+            if (state == null) return;
+            tab.mediaDuration = state.duration;
+            if (tab == bgTab) MediaService.update(BrowserActivity.this, tab.playing, state.duration, state.position, state.playbackRate);
         }
 
         @Override
         public void onPlay(GeckoSession session, MediaSession ms) {
             tab.media = ms;
             tab.playing = true;
+            if (tab == bgTab) MediaService.update(BrowserActivity.this, true, -1, -1, -1);
         }
 
         @Override
         public void onPause(GeckoSession session, MediaSession ms) {
             tab.playing = false;
+            if (tab == bgTab) MediaService.update(BrowserActivity.this, false, -1, -1, -1);
         }
 
         @Override
         public void onStop(GeckoSession session, MediaSession ms) {
             tab.playing = false;
+            if (tab == bgTab) MediaService.update(BrowserActivity.this, false, -1, -1, -1);
         }
 
         @Override
@@ -3000,10 +3228,40 @@ public class BrowserActivity extends Activity {
         if (t == null || t.session == null) return;
         if (isInPictureInPictureMode()) return;    // video běží v okénku
         if (t.playing && t.media != null && Prefs.bgAudio(this)) {
-            // zvuk na pozadí: panel zůstane aktivní, oznámení s Pozastavit
-            MediaSession ms = t.media;
-            MediaService.onPause = () -> main.post(ms::pause);
-            MediaService.start(this, t.mediaTitle != null && !t.mediaTitle.isEmpty() ? t.mediaTitle : t.title);
+            // zvuk na pozadí: panel zůstane aktivní, ovládání v oznámení a na zamčené obrazovce
+            bgTab = t;
+            MediaService.title = mediaTitle(t);
+            MediaService.artist = t.mediaArtist;
+            MediaService.controller = new MediaService.Controller() {
+                @Override
+                public void play() {
+                    main.post(() -> {
+                        if (t.media != null) t.media.play();
+                    });
+                }
+
+                @Override
+                public void pause() {
+                    main.post(() -> {
+                        if (t.media != null) t.media.pause();
+                    });
+                }
+
+                @Override
+                public void seekBy(double seconds) {
+                    seekTo(MediaService.currentPosition() + seconds);
+                }
+
+                @Override
+                public void seekTo(double seconds) {
+                    main.post(() -> {
+                        double max = t.mediaDuration > 0 ? t.mediaDuration : Double.MAX_VALUE;
+                        if (t.media != null) t.media.seekTo(Math.max(0, Math.min(max, seconds)), false);
+                    });
+                }
+            };
+            MediaService.update(this, true, t.mediaDuration, -1, -1);
+            MediaService.start(this);
             return;
         }
         if (t.playing && t.media != null) t.media.pause();
@@ -3014,11 +3272,17 @@ public class BrowserActivity extends Activity {
     protected void onResume() {
         super.onResume();
         MediaService.stop(this);
+        MediaService.controller = null;
+        bgTab = null;
         Addons.setTop(this);
         if (current != null && current.session != null && current.session.isOpen()) current.session.setActive(true);
         loadPrefs();                         // po návratu z Nastavení
         updateHome();                        // po návratu z Oblíbených
         refreshExtensions();                 // po návratu z Rozšíření
+    }
+
+    private static String mediaTitle(Tab t) {
+        return t.mediaTitle != null && !t.mediaTitle.isEmpty() ? t.mediaTitle : t.title;
     }
 
     @Override

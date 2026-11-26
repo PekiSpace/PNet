@@ -207,6 +207,33 @@ final class Bookmarks extends SQLiteOpenHelper {
         }
     }
 
+    /** Přesune položku na místo jiné ve stejné složce (přetažení dlaždice). */
+    void moveTo(long id, long targetId) {
+        Item it = byId(id);
+        Item target = byId(targetId);
+        if (it == null || target == null || it.parent != target.parent || id == targetId) return;
+        List<Item> l = list(it.parent);
+        int from = -1, to = -1;
+        for (int k = 0; k < l.size(); k++) {
+            if (l.get(k).id == id) from = k;
+            if (l.get(k).id == targetId) to = k;
+        }
+        if (from < 0 || to < 0) return;
+        l.add(to, l.remove(from));
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (int k = 0; k < l.size(); k++) {
+                ContentValues v = new ContentValues();
+                v.put("position", k);
+                db.update("bookmarks", v, "id = ?", new String[]{String.valueOf(l.get(k).id)});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     void delete(long id) {
         for (Item child : list(id)) delete(child.id);
         getWritableDatabase().delete("bookmarks", "id = ?", new String[]{String.valueOf(id)});

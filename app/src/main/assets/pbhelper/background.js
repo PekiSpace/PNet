@@ -1,5 +1,5 @@
 // PBrowser – vestavěný pomocník (pozadí).
-// Spojení s aplikací (native messaging „pbrowser“) pro ikony webů, sponzorované příspěvky
+// Spojení s aplikací (native messaging „pbrowser“) pro ikony webů, styly schovaných prvků, sponzorované příspěvky
 // na X přímo z odpovědí API. Nic se nikam neposílá.
 "use strict";
 
@@ -98,7 +98,12 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
 const iconDone = new Set();
 
 browser.runtime.onMessage.addListener((m, sender) => {
-  if (!m || !sender.tab || m.type !== "icon" || sender.tab.incognito) return;
+  if (!m || !sender.tab) return;
+  if (m.type === "css" && m.code) {
+    // schované prvky: styl jako uživatelský (stránka ho nemůže přebít ani zakázat přes CSP)
+    return browser.tabs.insertCSS(sender.tab.id, { code: m.code, cssOrigin: "user", frameId: sender.frameId || 0 }).catch(() => {});
+  }
+  if (m.type !== "icon" || sender.tab.incognito) return;
   if (!m.host || iconDone.has(m.host)) return;
   iconDone.add(m.host);
   fetchIcon(m.hrefs || [], m.host);

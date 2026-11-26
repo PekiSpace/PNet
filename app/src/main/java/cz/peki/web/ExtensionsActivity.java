@@ -99,6 +99,19 @@ public class ExtensionsActivity extends Activity {
                 list.addView(empty);
             }
             for (WebExtension e : user) list.addView(row(e), rowParams());
+            if (!user.isEmpty()) {
+                TextView upd = Ui.text(this, "Zkontrolovat aktualizace", 15, Ui.TEXT);
+                upd.setGravity(Gravity.CENTER);
+                upd.setPadding(dp(16), dp(14), dp(16), dp(14));
+                upd.setBackground(Ui.round(Ui.CARD, dp(22)));
+                upd.setOnClickListener(v -> checkUpdates(user, upd));
+                LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(-1, -2);
+                ulp.topMargin = dp(16);
+                list.addView(upd, ulp);
+                TextView un = Ui.text(this, "Zeptá se addons.mozilla.org jen teď, po klepnutí. Samy od sebe se rozšíření neaktualizují.", 13, Ui.TEXT_DIM);
+                un.setPadding(dp(6), dp(8), dp(6), 0);
+                list.addView(un);
+            }
         }, e -> Toast.makeText(this, Addons.describe(e), Toast.LENGTH_LONG).show());
     }
 
@@ -167,6 +180,39 @@ public class ExtensionsActivity extends Activity {
                 .setTitle(Addons.name(e) + " " + e.metaData.version)
                 .setItems(labels.toArray(new String[0]), (d, w) -> acts.get(w).run())
                 .show();
+    }
+
+    /** Aktualizace z addons.mozilla.org – postupně pro každé rozšíření, na konci shrnutí. */
+    private void checkUpdates(List<WebExtension> exts, TextView button) {
+        button.setEnabled(false);
+        button.setText("Kontroluji…");
+        List<String> updated = new ArrayList<>();
+        List<String> failed = new ArrayList<>();
+        checkNext(exts, 0, updated, failed, button);
+    }
+
+    private void checkNext(List<WebExtension> exts, int i, List<String> updated, List<String> failed, TextView button) {
+        if (isFinishing()) return;
+        if (i >= exts.size()) {
+            StringBuilder msg = new StringBuilder();
+            msg.append(updated.isEmpty() ? "Všechno je aktuální." : "Aktualizováno: " + String.join(", ", updated));
+            if (!failed.isEmpty()) msg.append("\n\nNepovedlo se: ").append(String.join(", ", failed))
+                    .append("\n(nová verze může chtít další oprávnění – nainstaluj ji ručně z addons.mozilla.org)");
+            new AlertDialog.Builder(this).setTitle("Rozšíření").setMessage(msg).setPositiveButton("OK", null).show();
+            render();
+            return;
+        }
+        WebExtension e = exts.get(i);
+        String old = e.metaData.version;
+        controller.update(e).accept(n -> {
+            if (n != null && n.metaData.version != null && !n.metaData.version.equals(old)) {
+                updated.add(Addons.name(n) + " " + n.metaData.version);
+            }
+            checkNext(exts, i + 1, updated, failed, button);
+        }, x -> {
+            failed.add(Addons.name(e));
+            checkNext(exts, i + 1, updated, failed, button);
+        });
     }
 
     private void pick() {

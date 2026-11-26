@@ -137,4 +137,30 @@ final class Prefs {
     static boolean restoreTabs(Context c) {
         return of(c).getBoolean(RESTORE_TABS, true);
     }
+
+    // ------------------------------------------------------------------ schované prvky (podle webu)
+
+    static android.content.SharedPreferences hidden(Context c) {
+        return c.getSharedPreferences("hidden", Context.MODE_PRIVATE);
+    }
+
+    /** Selektory CSS schovaných prvků pro web. */
+    static java.util.List<String> hiddenFor(Context c, String host) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (host == null) return out;
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(hidden(c).getString(stripWww(host), "[]"));
+            for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    static void addHidden(Context c, String host, String selector) {
+        if (host == null || selector == null || selector.isEmpty()) return;
+        java.util.List<String> l = hiddenFor(c, host);
+        if (l.contains(selector)) return;
+        l.add(selector);
+        hidden(c).edit().putString(stripWww(host), new org.json.JSONArray(l).toString()).apply();
+    }
 }

@@ -20,7 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Vestavěné rozšíření PBrowseru (assets/pbhelper): obraz v obraze, ikony webů, reklamy na X. Aplikace s ním mluví přes native messaging „pbrowser“:
+ * Vestavěné rozšíření PBrowseru (assets/pbhelper): obraz v obraze, schovávání prvků, ikony webů, reklamy na X. Aplikace s ním mluví přes native messaging „pbrowser“:
  * se stránkou v každém panelu zvlášť (příkazy), s pozadím jedním spojením (ikony webů).
  */
 final class Helper {
@@ -107,6 +107,23 @@ final class Helper {
                 saveIcon(m.optString("host"), m.optString("data"));
                 return;
             }
+            if ("rules".equals(m.optString("event"))) {
+                // stránka se načetla – pošli jí schované prvky pro její web
+                java.util.List<String> sel = Prefs.hiddenFor(ctx, m.optString("host"));
+                if (sel.isEmpty()) return;
+                JSONObject r = new JSONObject();
+                try {
+                    r.put("cmd", "hide");
+                    r.put("selectors", new org.json.JSONArray(sel));
+                } catch (Exception ignored) {
+                }
+                p.postMessage(r);
+                return;
+            }
+            if ("block".equals(m.optString("event"))) {
+                Prefs.addHidden(ctx, m.optString("host"), m.optString("selector"));
+                return;
+            }
             int id = m.optInt("id", -1);
             Result r = pending.remove(id);
             if (r != null) r.done(m.opt("result"));
@@ -118,7 +135,7 @@ final class Helper {
         }
     };
 
-    /** Příkaz pro stránku v panelu (pip). Výsledek null = stránka neodpověděla. */
+    /** Příkaz pro stránku v panelu (pip, pick). Výsledek null = stránka neodpověděla. */
     void request(GeckoSession s, JSONObject msg, Result done) {
         WebExtension.Port port = s == null ? null : ports.get(s);
         if (port == null) {

@@ -3,24 +3,25 @@
 Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se drží Waterfoxu pro Android. Balíček `cz.peki.web.gecko`.
 
 - adresní řádek dole, při rolování dolů se schová a nahoru se vrátí; tahem do strany po něm přepínáš panely; při psaní napovídá z historie, text bez tečky jde do vyhledávání (DuckDuckGo a další)
-- panely jako mřížka s náhledy, zvlášť normální a anonymní; odkazy s `target=_blank` otevírají nový panel (Zpět ho zavře); otevřené panely se pamatují a načítají se až při zobrazení
+- panely jako mřížka s náhledy, zvlášť normální a anonymní; tahem do strany se zavírají, podržením a přetažením se přeskupují; odkazy s `target=_blank` otevírají nový panel (Zpět ho zavře); otevřené panely se pamatují a načítají se až při zobrazení
 - blokování reklam obstarává **uBlock Origin** jako normální rozšíření (přibalený `app/src/main/assets/ublock_origin.xpi`, instaluje se při prvním spuštění). V menu je u webu jeho ikona s počtem zablokovaných, „Blokování reklam“ otevře jeho nastavení a „Zablokované požadavky“ jeho záznamník
-- další rozšíření z podepsaných .xpi: menu → Rozšíření → Načíst ze souboru, nebo rovnou z addons.mozilla.org (tlačítko Přidat do Firefoxu). Uživatelské skripty a styly přes Violentmonkey / Stylus
+- další rozšíření z podepsaných .xpi: menu → Rozšíření → Načíst ze souboru, nebo rovnou z addons.mozilla.org (tlačítko Přidat do Firefoxu); aktualizace na tlačítko. Uživatelské skripty a styly přes Violentmonkey / Stylus
+- schovávání prvků na stránce (menu → Schovat prvek): klepnutím vybrat, Větší / Menší, pravidlo se pamatuje pro web; správa v nastavení
 - vestavěný pomocník `assets/pbhelper` (vlastní rozšíření, mluví s aplikací přes native messaging): obraz v obraze, ikony webů, vyhazování sponzorovaných příspěvků přímo z odpovědí API X
 - dlouhý stisk na odkazu / obrázku / videu: nabídka (nový panel, anonymní panel, kopírovat, sdílet, stáhnout, obraz v obraze; videa jen s přímým odkazem na soubor)
 - vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování, např. Proton Pass) – nabídka po klepnutí do pole
 - oblíbené se složkami (hvězdička v menu), úpravy, přesuny, pořadí; import a export HTML (Firefox, Waterfox, Chrome, Brave …)
-- úvodní stránka nového panelu: dlaždice ze složky Rychlý přístup s ikonami webů
-- anonymní panely: nic se neukládá, po zavření posledního se data smažou
+- úvodní stránka nového panelu: dlaždice ze složky Rychlý přístup (podržením a přetažením se přeskupují) a nedávno navštívené weby
+- anonymní panely (podržení +): nic se neukládá, po zavření posledního se data smažou; nejde z nich udělat snímek obrazovky
 - jen HTTPS: http adresy se otevřou přes https, když web neumí, zeptá se
 - obnovení stránky tažením dolů, zpět / vpřed tahem od okraje
-- obraz v obraze (automaticky z videa na celé obrazovce, nebo podržením videa) a volitelně zvuk na pozadí s oznámením
+- obraz v obraze (automaticky z videa na celé obrazovce, nebo podržením videa) a volitelně zvuk na pozadí s ovládáním v oznámení a na zamčené obrazovce
 - velikost písma zapamatovaná pro jednotlivé weby, tmavé weby (weby s vlastním tmavým režimem; ostatní ztmaví rozšíření Dark Reader)
 - oprávnění webů (kamera, mikrofon, poloha, DRM) – dotaz, zapamatování, správa v nastavení
 - stahování: soubor dostane od Gecka i s přihlášením (cookies) a uloží ho do složky Stažené; přehled stažených souborů
 - historie (hledání, mazání po jedné i celá); mazání historie, cookies a mezipaměti v nastavení
 - záloha a obnova (nastavení, oblíbené, písmo po webech, oprávnění) do jednoho souboru JSON
-- hledání na stránce, uložení jako PDF, sdílení, dialogy stránek (výběr, datum, soubory, přihlášení HTTP)
+- hledání na stránce, „Hledat“ u označeného textu, uložení jako PDF, sdílení, dialogy stránek (výběr, datum, soubory, přihlášení HTTP)
 - panel nástrojů pod adresou (zpět, vpřed, obnovit, zavřít panel, nový panel), schovává se spolu s ní
 - menu jako panel zdola (seznam funkcí, řádek webu, rozšíření, dlaždice); ikony Material Symbols (Apache 2.0)
 - lze nastavit jako výchozí prohlížeč

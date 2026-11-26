@@ -1,4 +1,4 @@
-// PBrowser – vestavěný pomocník (ve stránce): obraz v obraze a ikona webu.
+// PBrowser – vestavěný pomocník (ve stránce): obraz v obraze, schovávání prvků a ikona webu.
 // S aplikací mluví přímo (native messaging z obsahu) – každý panel má vlastní spojení.
 "use strict";
 (function () {
@@ -45,9 +45,131 @@
     return { found: true, w: best.videoWidth, h: best.videoHeight };
   }
 
+  // ------------------------------------------------------------------ schovávání prvků
+
+  /** Schová prvky podle selektorů (CSS vloží pozadí – stránka ho nemůže zakázat). */
+  function hide(selectors) {
+    if (!selectors || !selectors.length) return;
+    const code = selectors.map((s) => s + " { display: none !important; }").join("\n");
+    browser.runtime.sendMessage({ type: "css", code: code }).catch(() => {});
+  }
+
+  /** Selektor, který prvek co nejpřesněji (a co nejtrvaleji) najde. */
+  function selectorFor(el) {
+    const stable = (s) => s && !/\d{3,}/.test(s) && s.length < 60;
+    if (stable(el.id)) {
+      const sel = "#" + CSS.escape(el.id);
+      try { if (document.querySelectorAll(sel).length === 1) return sel; } catch (e) {}
+    }
+    const parts = [];
+    let e = el;
+    while (e && e.nodeType === 1 && e !== document.body && e !== document.documentElement) {
+      if (e !== el && stable(e.id)) {
+        parts.unshift("#" + CSS.escape(e.id));
+        break;
+      }
+      let p = e.tagName.toLowerCase();
+      const cls = Array.from(e.classList).filter((c) => stable(c) && !/^(active|hover|focus|open|show|visible|selected)$/.test(c)).slice(0, 3);
+      if (cls.length) p += "." + cls.map((c) => CSS.escape(c)).join(".");
+      else if (e.parentElement) {
+        const same = Array.from(e.parentElement.children).filter((x) => x.tagName === e.tagName);
+        if (same.length > 1) p += ":nth-of-type(" + (same.indexOf(e) + 1) + ")";
+      }
+      parts.unshift(p);
+      const sel = parts.join(" > ");
+      try { if (document.querySelectorAll(sel).length === 1) return sel; } catch (x) {}
+      e = e.parentElement;
+    }
+    return parts.join(" > ");
+  }
+
+  let picker = null;
+
+  /** Výběr prvku klepnutím; Větší / Menší, Schovat, Zrušit. */
+  function pick() {
+    if (picker) return { ok: true };
+    const Z = "2147483647";
+    const box = document.createElement("div");
+    Object.assign(box.style, { position: "fixed", zIndex: Z, pointerEvents: "none", display: "none",
+      outline: "3px solid #2D7BFF", background: "rgba(45,123,255,0.18)", borderRadius: "4px", boxSizing: "border-box" });
+    const bar = document.createElement("div");
+    Object.assign(bar.style, { position: "fixed", left: "8px", right: "8px", bottom: "8px", zIndex: Z,
+      background: "#15171B", color: "#fff", borderRadius: "18px", padding: "10px", font: "15px sans-serif",
+      boxShadow: "0 4px 18px rgba(0,0,0,0.5)", display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center",
+      justifyContent: "center" });
+    const info = document.createElement("div");
+    info.textContent = "Klepni na prvek, který chceš schovat";
+    Object.assign(info.style, { width: "100%", textAlign: "center", color: "#C9CBD1", padding: "2px 0 4px" });
+    bar.appendChild(info);
+    function button(label, accent, fn) {
+      const b = document.createElement("div");
+      b.textContent = label;
+      Object.assign(b.style, { padding: "9px 14px", borderRadius: "16px", background: accent ? "#2D7BFF" : "#2A2D33",
+        color: "#fff", userSelect: "none", cursor: "pointer" });
+      b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); fn(); }, true);
+      bar.appendChild(b);
+      return b;
+    }
+    let chain = [];
+    const cur = () => chain[chain.length - 1];
+    function draw() {
+      const el = cur();
+      if (!el) { box.style.display = "none"; return; }
+      const r = el.getBoundingClientRect();
+      Object.assign(box.style, { display: "block", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+      info.textContent = el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + " · " + Math.round(r.width) + "×" + Math.round(r.height);
+    }
+    function onClick(e) {
+      if (bar.contains(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      let el = document.elementFromPoint(e.clientX, e.clientY);
+      if (!el || el === box || bar.contains(el)) return;
+      chain = [el];
+      draw();
+    }
+    function stop() {
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("scroll", draw, true);
+      box.remove();
+      bar.remove();
+      picker = null;
+    }
+    button("Větší", false, () => {
+      const el = cur();
+      if (el && el.parentElement && el.parentElement !== document.body && el.parentElement !== document.documentElement) {
+        chain.push(el.parentElement);
+        draw();
+      }
+    });
+    button("Menší", false, () => {
+      if (chain.length > 1) { chain.pop(); draw(); }
+    });
+    button("Schovat", true, () => {
+      const el = cur();
+      if (!el) return;
+      const sel = selectorFor(el);
+      hide([sel]);
+      try { el.style.setProperty("display", "none", "important"); } catch (e) {}
+      if (port) {
+        try { port.postMessage({ event: "block", host: location.hostname, selector: sel }); } catch (e) {}
+      }
+      stop();
+    });
+    button("Zrušit", false, stop);
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("scroll", draw, true);
+    (document.body || document.documentElement).appendChild(box);
+    (document.body || document.documentElement).appendChild(bar);
+    picker = { stop: stop };
+    return { ok: true };
+  }
+
   function handle(msg) {
     switch (msg.cmd) {
       case "pip": return pip(!!msg.marked);
+      case "pick": return pick();
       default: return { error: "neznámý příkaz " + msg.cmd };
     }
   }
@@ -65,6 +187,7 @@
       return;
     }
     port.onMessage.addListener((msg) => {
+      if (msg && msg.cmd === "hide") { hide(msg.selectors); return; }
       if (!msg || msg.id === undefined) return;
       let result = null;
       try {
@@ -80,6 +203,10 @@
       port = null;
       retry();
     });
+    // schované prvky pro tenhle web (aplikace odpoví příkazem hide)
+    if (/^https?:$/.test(location.protocol)) {
+      try { port.postMessage({ event: "rules", host: location.hostname }); } catch (e) {}
+    }
   }
 
   function retry() {

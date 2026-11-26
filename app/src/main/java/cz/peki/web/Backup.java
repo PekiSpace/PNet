@@ -12,12 +12,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Záloha a obnova do jednoho souboru (JSON): nastavení, oblíbené, velikost písma po webech a oprávnění webů.
+ * Záloha a obnova do jednoho souboru (JSON): nastavení, oblíbené, velikost písma po webech, oprávnění webů a schované prvky.
  * Historie, cookies a rozšíření (mají vlastní zálohu, např. uBO) se nezálohují.
  * Formát je stejný jako u PBrowseru nad WebView – jde obnovit i jeho záloha (filtry a skripty se přeskočí).
  */
 final class Backup {
-    private static final String[] PREFS = {"settings", "zoom", "perms"};
+    private static final String[] PREFS = {"settings", "zoom", "perms", "hidden"};
 
     private Backup() {
     }
