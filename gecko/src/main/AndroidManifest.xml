@@ -72,10 +72,6 @@
             android:exported="false" />
 
         <activity
-            android:name=".ReaderActivity"
-            android:exported="false" />
-
-        <activity
             android:name=".HistoryActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

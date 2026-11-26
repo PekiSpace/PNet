@@ -1,4 +1,4 @@
-// PBrowser – vestavěný pomocník (ve stránce): čtečka, videa, obraz v obraze, ikona webu.
+// PBrowser – vestavěný pomocník (ve stránce): videa, obraz v obraze, ikona webu.
 // S aplikací mluví přímo (native messaging z obsahu) – každý panel má vlastní spojení.
 "use strict";
 (function () {
@@ -39,12 +39,6 @@
       if (m) return m[1];
     }
     return "";
-  }
-
-  function reader() {
-    const a = new Readability(document.cloneNode(true)).parse();
-    if (!a) return null;
-    return { title: a.title || "", byline: a.byline || "", siteName: a.siteName || "", content: a.content || "" };
   }
 
   function domVideos() {
@@ -113,7 +107,6 @@
 
   async function handle(msg) {
     switch (msg.cmd) {
-      case "reader": return reader();
       case "videos": return await videos();
       case "videoAt": return await videoAt();
       case "pip": return pip(!!msg.marked);

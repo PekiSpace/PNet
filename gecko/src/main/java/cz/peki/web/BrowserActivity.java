@@ -69,7 +69,6 @@ public class BrowserActivity extends Activity {
     private static final int REQ_FILE = 1;
     private static final int REQ_HISTORY = 2;
     private static final int REQ_BOOKMARKS = 3;
-    private static final int REQ_READER = 4;
     private static final int REQ_DOWNLOADS = 5;
 
     /** Jeden panel = jedna GeckoSession (vytvoří se až při prvním zobrazení). */
@@ -399,7 +398,7 @@ public class BrowserActivity extends Activity {
         });
         s.setMediaSessionDelegate(new Media(t));
         s.setSelectionActionDelegate(new BasicSelectionActionDelegate(this));
-        helper.attach(s);       // čtečka, videa, obraz v obraze
+        helper.attach(s);       // videa, obraz v obraze
         t.session = s;
         return s;
     }
@@ -971,7 +970,6 @@ public class BrowserActivity extends Activity {
         items.setOrientation(LinearLayout.VERTICAL);
         if (page) {
             sheetRow(items, R.drawable.ic_format_size, "Velikost písma", sheet, 23);
-            sheetRow(items, R.drawable.ic_article, "Čtečka", sheet, 24);
             sheetRow(items, R.drawable.ic_search, "Najít na stránce", sheet, 5);
         }
         sheetRow(items, R.drawable.ic_history, "Historie", sheet, 4);
@@ -981,8 +979,6 @@ public class BrowserActivity extends Activity {
         if (page && ubo != null) sheetRow(items, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
         if (page) {
             sheetRow(items, R.drawable.ic_desktop_windows, current.desktop ? "Verze pro mobil" : "Verze pro počítač", sheet, 6);
-            sheetRow(items, R.drawable.ic_movie, "Stáhnout video", sheet, 18);
-            sheetRow(items, R.drawable.ic_picture_in_picture_alt, "Obraz v obraze", sheet, 25);
             sheetRow(items, R.drawable.ic_add_to_home_screen, "Přidat na plochu", sheet, 26);
             sheetRow(items, R.drawable.ic_print, "Tisk / uložit jako PDF", sheet, 28);
             sheetRow(items, R.drawable.ic_open_in_new, "Otevřít v jiné aplikaci", sheet, 8);
@@ -1287,9 +1283,6 @@ public class BrowserActivity extends Activity {
             case 23:
                 askZoom();
                 return true;
-            case 24:
-                openReader();
-                return true;
             case 25:
                 startPip(false);
                 return true;
@@ -1426,21 +1419,7 @@ public class BrowserActivity extends Activity {
         while (row.getChildCount() < 4) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
     }
 
-    // ------------------------------------------------------------------ čtečka, plocha, tisk
-
-    private void openReader() {
-        Tab t = current;
-        helper.request(t.session, "reader", r -> {
-            String err = Helper.errorOf(r);
-            if (err != null || !(r instanceof JSONObject) || ((JSONObject) r).optString("content").length() < 200) {
-                Toast.makeText(this, err != null ? "Čtečka: " + err : "Tady čtečka nenašla článek", Toast.LENGTH_LONG).show();
-                return;
-            }
-            ReaderActivity.article = (JSONObject) r;
-            ReaderActivity.pageUrl = t.url();
-            startActivityForResult(new Intent(this, ReaderActivity.class), REQ_READER);
-        });
-    }
+    // ------------------------------------------------------------------ plocha, tisk
 
     /** Zástupce webu na ploše (s ikonou webu, nebo s písmenem). */
     private void addToHome() {
@@ -3087,9 +3066,6 @@ public class BrowserActivity extends Activity {
             if (uris.isEmpty()) r.complete(p.dismiss());
             else if (uris.size() == 1) r.complete(p.confirm(this, uris.get(0)));
             else r.complete(p.confirm(this, uris.toArray(new Uri[0])));
-        } else if (req == REQ_READER && res == RESULT_OK && data != null) {
-            String url = data.getStringExtra(ReaderActivity.EXTRA_URL);
-            if (url != null) load(current, url);
         } else if ((req == REQ_HISTORY || req == REQ_BOOKMARKS) && res == RESULT_OK && data != null) {
             String url = data.getStringExtra(HistoryActivity.EXTRA_URL);
             if (url == null) return;
