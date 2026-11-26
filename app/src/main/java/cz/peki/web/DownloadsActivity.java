@@ -28,7 +28,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Stahování z PBrowseru (přes systémového správce stahování). */
+/** Stahování z PBrowseru: soubory zapsané aplikací (z Gecka) a stažení přes systémového správce. */
 public class DownloadsActivity extends Activity {
 
     // ------------------------------------------------------------------ seznam ID stažených souborů
@@ -57,14 +57,6 @@ public class DownloadsActivity extends Activity {
         return out;
     }
 
-    // ------------------------------------------------------------------ uložené stránky (MHTML)
-
-    static final String EXTRA_PAGE = "page";
-
-    static void rememberPage(Context c, String path, String title) {
-        c.getSharedPreferences("pages", MODE_PRIVATE).edit().putString(path, title).apply();
-    }
-
     // ------------------------------------------------------------------ obrazovka
 
     private static final class Item {
@@ -72,6 +64,7 @@ public class DownloadsActivity extends Activity {
         String title;
         int status;
         long done, total, time;
+        Downloader.Item own;    // zapsané aplikací (ne přes správce stahování)
     }
 
     private LinearLayout list;
@@ -131,9 +124,8 @@ public class DownloadsActivity extends Activity {
     private List<Item> query() {
         List<Item> out = new ArrayList<>();
         long[] ids = ids(this);
-        if (ids.length == 0) return out;
         Set<Long> seen = new HashSet<>();
-        try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(ids))) {
+        if (ids.length > 0) try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(ids))) {
             if (c == null) return out;
             while (c.moveToNext()) {
                 Item it = new Item();
@@ -148,64 +140,26 @@ public class DownloadsActivity extends Activity {
             }
         }
         // stažení smazaná jinde zmizí i ze seznamu
-        for (long id : ids) if (!seen.contains(id)) forget(this, id);
+        if (ids.length > 0) for (long id : ids) if (!seen.contains(id)) forget(this, id);
+        for (Downloader.Item d : Downloader.items(this)) {
+            Item it = new Item();
+            it.own = d;
+            it.title = d.name;
+            it.time = d.time;
+            long[] p = Downloader.progress.get(d.id);
+            it.done = p != null ? p[0] : d.size;
+            it.total = p != null ? p[1] : d.size;
+            it.status = d.state == Downloader.DONE ? DownloadManager.STATUS_SUCCESSFUL
+                    : d.state == Downloader.FAILED ? DownloadManager.STATUS_FAILED : DownloadManager.STATUS_RUNNING;
+            out.add(it);
+        }
         out.sort((a, b) -> Long.compare(b.time, a.time));
         return out;
-    }
-
-    private void renderPages() {
-        SharedPreferences sp = getSharedPreferences("pages", MODE_PRIVATE);
-        List<java.util.Map.Entry<String, ?>> pages = new ArrayList<>(sp.getAll().entrySet());
-        pages.removeIf(e -> !new java.io.File(e.getKey()).exists());
-        if (pages.isEmpty()) return;
-        pages.sort((a, b) -> Long.compare(new java.io.File(b.getKey()).lastModified(), new java.io.File(a.getKey()).lastModified()));
-        TextView h = Ui.text(this, "Uložené stránky", 14, Ui.ACCENT_LIGHT);
-        h.setPadding(dp(6), dp(10), 0, dp(2));
-        list.addView(h);
-        for (java.util.Map.Entry<String, ?> e : pages) {
-            java.io.File f = new java.io.File(e.getKey());
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(14), dp(12), dp(8), dp(12));
-            row.setBackground(Ui.round(Ui.CARD, dp(16)));
-            ImageView icon = new ImageView(this);
-            icon.setImageResource(R.drawable.ic_article);
-            icon.setColorFilter(Ui.ACCENT_LIGHT);
-            row.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
-            LinearLayout texts = new LinearLayout(this);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            texts.setPadding(dp(14), 0, dp(4), 0);
-            texts.addView(Ui.line(this, String.valueOf(e.getValue()), 15, Ui.TEXT));
-            texts.addView(Ui.line(this, Formatter.formatShortFileSize(this, f.length()) + " · "
-                    + DateUtils.getRelativeTimeSpanString(f.lastModified()), 12, Ui.TEXT_DIM));
-            row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
-            row.setOnClickListener(v -> {
-                setResult(RESULT_OK, new Intent().putExtra(EXTRA_PAGE, f.getPath()));
-                finish();
-            });
-            row.setOnLongClickListener(v -> {
-                new AlertDialog.Builder(this)
-                        .setTitle(String.valueOf(e.getValue()))
-                        .setItems(new String[]{"Smazat"}, (d, w) -> {
-                            f.delete();
-                            sp.edit().remove(e.getKey()).apply();
-                            render();
-                        }).show();
-                return true;
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = dp(8);
-            list.addView(row, lp);
-        }
-        TextView h2 = Ui.text(this, "Stažené soubory", 14, Ui.ACCENT_LIGHT);
-        h2.setPadding(dp(6), dp(18), 0, dp(2));
-        list.addView(h2);
     }
 
     private void render() {
         handler.removeCallbacks(refresh);
         list.removeAllViews();
-        renderPages();
         List<Item> items = query();
         if (items.isEmpty()) {
             TextView empty = Ui.text(this, "Zatím nic staženo.", 14, Ui.TEXT_DIM);
@@ -273,12 +227,12 @@ public class DownloadsActivity extends Activity {
             ask(it);
             return;
         }
-        Uri uri = dm.getUriForDownloadedFile(it.id);
+        Uri uri = it.own != null ? (it.own.uri == null ? null : Uri.parse(it.own.uri)) : dm.getUriForDownloadedFile(it.id);
         if (uri == null) {
             Toast.makeText(this, "Soubor už neexistuje", Toast.LENGTH_SHORT).show();
             return;
         }
-        String mime = dm.getMimeTypeForDownloadedFile(it.id);
+        String mime = it.own != null ? it.own.mime : dm.getMimeTypeForDownloadedFile(it.id);
         Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
             startActivity(i);
@@ -291,8 +245,17 @@ public class DownloadsActivity extends Activity {
         boolean done = it.status == DownloadManager.STATUS_SUCCESSFUL || it.status == DownloadManager.STATUS_FAILED;
         new AlertDialog.Builder(this)
                 .setTitle(it.title)
-                .setItems(done ? new String[]{"Odebrat ze seznamu", "Smazat soubor"} : new String[]{"Zrušit stahování"}, (d, w) -> {
-                    if (done && w == 0) {
+                .setItems(done ? new String[]{"Odebrat ze seznamu", "Smazat soubor"}
+                        : new String[]{it.own != null ? "Odebrat ze seznamu" : "Zrušit stahování"}, (d, w) -> {
+                    if (it.own != null) {
+                        if (done && w == 1 && it.own.uri != null) {
+                            try {
+                                getContentResolver().delete(Uri.parse(it.own.uri), null, null);
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        Downloader.remove(this, it.own.id);
+                    } else if (done && w == 0) {
                         forget(this, it.id);
                     } else {
                         dm.remove(it.id);

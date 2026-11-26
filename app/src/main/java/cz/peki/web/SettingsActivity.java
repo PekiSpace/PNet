@@ -14,9 +14,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.webkit.CookieManager;
-import android.webkit.WebStorage;
-import android.webkit.WebView;
+import org.mozilla.geckoview.StorageController;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -104,11 +102,7 @@ public class SettingsActivity extends Activity {
         }
 
         LinearLayout more = sectionList();
-        Filters f = Filters.get(this);
-        addRow(more, "Blokování reklam", f.isEnabled() ? "Zapnuto · pravidel: " + f.ruleCount() : "Vypnuto",
-                () -> startActivity(new Intent(this, FiltersActivity.class)));
-        int ext = Extensions.get(this).all().size();
-        addRow(more, "Rozšíření", ext == 0 ? "Uživatelské skripty a styly" : "Nainstalováno: " + ext,
+        addRow(more, "Rozšíření", "uBlock Origin a další z .xpi (addons.mozilla.org)",
                 () -> startActivity(new Intent(this, ExtensionsActivity.class)));
         addRow(more, "Oblíbené", "Záložky, složky, import a export HTML",
                 () -> startActivity(new Intent(this, BookmarksActivity.class)));
@@ -118,7 +112,7 @@ public class SettingsActivity extends Activity {
                 () -> startActivity(new Intent(this, DownloadsActivity.class)));
 
         LinearLayout b = card("Záloha");
-        note(b, "Nastavení, oblíbené, seznamy filtrů, výjimky blokování, písmo po webech a rozšíření v jednom souboru. Historie a cookies se nezálohují.");
+        note(b, "Nastavení, oblíbené, písmo po webech a oprávnění webů v jednom souboru. Historie, cookies a rozšíření se nezálohují – uBO má vlastní zálohu ve svém nastavení.");
         button(b, "Uložit zálohu", false, () -> {
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/json").putExtra(Intent.EXTRA_TITLE, "pbrowser-zaloha.json");
@@ -151,7 +145,7 @@ public class SettingsActivity extends Activity {
         TextView title = Ui.text(this, "PBrowser", 28, Ui.TEXT);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         texts.addView(title);
-        texts.addView(Ui.text(this, "Prohlížeč bez sledování · nic neposílá z telefonu", 13, Ui.TEXT_DIM));
+        texts.addView(Ui.text(this, "Prohlížeč bez sledování · jádro Gecko (Firefox)", 13, Ui.TEXT_DIM));
         row.addView(texts);
         root.addView(row);
     }
@@ -265,7 +259,7 @@ public class SettingsActivity extends Activity {
         toggle(c, "Ukládat historii", Prefs.history(this), v -> put(Prefs.HISTORY, v));
         toggle(c, "Povolit cookies třetích stran", Prefs.thirdPartyCookies(this), v -> put(Prefs.THIRD_PARTY_COOKIES, v));
         note(c, "Cookies třetích stran používají hlavně sledovací služby. Zapni je, jen když nějaké přihlášení bez nich nefunguje.");
-        note(c, "Kamera, mikrofon a poloha se webům nepovolují. WebView nehlásí statistiky ani adresy Googlu (Safe Browsing).");
+        note(c, "Gecko nehlásí Mozille statistiky a neposílá adresy ke kontrole Safe Browsing. Vypnuté je i DNS přes HTTPS, přednačítání a aktualizace z Mozilly.");
 
         toggle(c, "Jen HTTPS", Prefs.httpsOnly(this), v -> put(Prefs.HTTPS_ONLY, v));
         note(c, "Adresy http:// se otevřou zabezpečeně. Když web HTTPS neumí, zeptá se, jestli ho otevřít i tak.");
@@ -307,16 +301,14 @@ public class SettingsActivity extends Activity {
             HistoryDb.get(this).clear();
             toast("Historie smazána");
         }));
-        button(c, "Vymazat cookies a data webů", false, () -> confirm("Smazat cookies, přihlášení a uložená data všech webů?", () -> {
-            CookieManager.getInstance().removeAllCookies(null);
-            CookieManager.getInstance().flush();
-            WebStorage.getInstance().deleteAllData();
-            toast("Cookies a data webů smazána");
-        }));
-        button(c, "Vymazat mezipaměť", false, () -> {
-            new WebView(this).clearCache(true);
-            toast("Mezipaměť smazána");
-        });
+        button(c, "Vymazat cookies a data webů", false, () -> confirm("Smazat cookies, přihlášení a uložená data všech webů?", () ->
+                Gecko.runtime(this).getStorageController().clearData(StorageController.ClearFlags.COOKIES
+                        | StorageController.ClearFlags.SITE_DATA | StorageController.ClearFlags.DOM_STORAGES
+                        | StorageController.ClearFlags.AUTH_SESSIONS).accept(v -> toast("Cookies a data webů smazána"), e -> toast("Nepovedlo se")))
+        );
+        button(c, "Vymazat mezipaměť", false, () ->
+                Gecko.runtime(this).getStorageController().clearData(StorageController.ClearFlags.NETWORK_CACHE
+                        | StorageController.ClearFlags.IMAGE_CACHE).accept(v -> toast("Mezipaměť smazána"), e -> toast("Nepovedlo se")));
     }
 
     private void buildLook() {
@@ -336,10 +328,8 @@ public class SettingsActivity extends Activity {
             toast("Hotovo");
             showSection(Section.LOOK);
         });
-        if (Build.VERSION.SDK_INT >= 29) {
-            toggle(c, "Tmavé weby", Prefs.darkWeb(this), v -> put(Prefs.DARK_WEB, v));
-            note(c, "Weby bez vlastního tmavého režimu se automaticky ztmaví.");
-        }
+        toggle(c, "Tmavé weby", Prefs.darkWeb(this), v -> put(Prefs.DARK_WEB, v));
+        note(c, "Weby, které mají vlastní tmavý režim, ho použijí i při světlém vzhledu telefonu. Ztmavit i ostatní umí rozšíření Dark Reader.");
     }
 
     private void buildContent() {
@@ -347,6 +337,7 @@ public class SettingsActivity extends Activity {
         toggle(c, "JavaScript", Prefs.javascript(this), v -> put(Prefs.JAVASCRIPT, v));
         note(c, "Bez JavaScriptu je většina webů rychlejší, ale spousta jich nebude fungovat.");
         toggle(c, "Vyskakovací okna i bez klepnutí", Prefs.popups(this), v -> put(Prefs.POPUPS, v));
+        note(c, "Projeví se po novém spuštění prohlížeče (⏻ v menu).");
         toggle(c, "Nové panely ve verzi pro počítač", Prefs.desktop(this), v -> put(Prefs.DESKTOP, v));
 
         c = card("Video a zvuk");
@@ -357,7 +348,7 @@ public class SettingsActivity extends Activity {
                 requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 30);
             }
         });
-        note(c, "Hudba a podcasty hrají dál i po odchodu z aplikace (s oznámením, kde jde přehrávání pozastavit). Weby se tím dozvídají, že je stránka pořád vidět.");
+        note(c, "Hudba a podcasty hrají dál i po odchodu z aplikace (s oznámením, kde jde přehrávání pozastavit).");
         note(c, "Video na celou obrazovku přejde při odchodu z aplikace do okénka (obraz v obraze). Ručně: menu → Obraz v obraze.");
     }
 

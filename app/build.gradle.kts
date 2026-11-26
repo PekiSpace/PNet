@@ -2,26 +2,29 @@ plugins {
     id("com.android.application")
 }
 
-/** Verze aplikace: číslo sestavení a název, který se objeví i v názvu APK. */
-val appVersionCode = 19
-val appVersionName = "0.15"
+/** PBrowser nad GeckoView (jádro Firefoxu) s přibaleným uBlock Origin. */
+val appVersionCode = 16
+val appVersionName = "0.16"
 
-// APK vznikne jako PBrowser-<verze>-<typ>.apk
 the<BasePluginExtension>().archivesName.set("PBrowser-$appVersionName")
 
 android {
     namespace = "cz.peki.web"
-    compileSdk = 36
+    // GeckoView 161 vyžaduje API 37.2
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
-        applicationId = "cz.peki.web"
+        applicationId = "cz.peki.web.gecko"
         minSdk = 26
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
+        // jen 64bitové ARM – GeckoView má knihovny pro každou architekturu zvlášť
+        ndk { abiFilters += "arm64-v8a" }
     }
 
-    // Jeden sdílený ladicí klíč pro CoGo i GitHub, aby šly verze instalovat přes sebe.
     signingConfigs {
         getByName("debug") {
             storeFile = rootProject.file("signing/pekiweb-debug.keystore")
@@ -38,6 +41,9 @@ android {
         }
     }
 
+    // knihovny Gecka zabalené komprimovaně (menší APK)
+    packaging { jniLibs { useLegacyPackaging = true } }
+
     lint { checkReleaseBuilds = false }
 
     dependenciesInfo {
@@ -52,6 +58,5 @@ android {
 }
 
 dependencies {
-    // skripty na začátku dokumentu (document-start) a GM_xmlhttpRequest přes aplikaci
-    implementation("androidx.webkit:webkit:1.18.0")
+    implementation("org.mozilla.geckoview:geckoview:161.0.20261118180411")
 }

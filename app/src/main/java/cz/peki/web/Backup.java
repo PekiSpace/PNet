@@ -18,11 +18,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Záloha a obnova do jednoho souboru (JSON): nastavení, oblíbené, seznamy filtrů (i vlastní soubory),
- * výjimky blokování, velikost písma po webech a rozšíření. Historie a cookies se nezálohují.
+ * Záloha a obnova do jednoho souboru (JSON): nastavení, oblíbené, velikost písma po webech a oprávnění webů.
+ * Historie, cookies a rozšíření (mají vlastní zálohu, např. uBO) se nezálohují.
+ * Formát je stejný jako u PBrowseru nad WebView – jde obnovit i jeho záloha (filtry a skripty se přeskočí).
  */
 final class Backup {
-    private static final String[] PREFS = {"settings", "filters", "extensions", "zoom", "home"};
+    private static final String[] PREFS = {"settings", "zoom", "home", "perms"};
 
     private Backup() {
     }
@@ -39,24 +40,6 @@ final class Backup {
 
         root.put("bookmarks", Bookmarks.get(c).tree(Bookmarks.ROOT));
 
-        // vlastní seznamy filtrů (ze souboru) – stažené se po obnově stáhnou znovu
-        JSONObject filterFiles = new JSONObject();
-        JSONArray lists = new JSONArray(c.getSharedPreferences("filters", Context.MODE_PRIVATE).getString("lists", "[]"));
-        for (int i = 0; i < lists.length(); i++) {
-            JSONObject l = lists.getJSONObject(i);
-            if (!l.isNull("url")) continue;
-            String text = read(new File(new File(c.getFilesDir(), "filters"), l.getString("id") + ".txt"));
-            if (text != null) filterFiles.put(l.getString("id"), text);
-        }
-        root.put("filterFiles", filterFiles);
-
-        JSONObject ext = new JSONObject();
-        File[] files = new File(c.getFilesDir(), "ext").listFiles();
-        if (files != null) for (File f : files) {
-            String text = read(f);
-            if (text != null) ext.put(f.getName(), text);
-        }
-        root.put("extensionFiles", ext);
         return root.toString(1);
     }
 
@@ -70,33 +53,6 @@ final class Backup {
             for (String name : PREFS) {
                 JSONObject p = prefs.optJSONObject(name);
                 if (p != null) load(c.getSharedPreferences(name, Context.MODE_PRIVATE), p);
-            }
-        }
-        // stažené seznamy se po obnově stáhnou znovu
-        SharedPreferences fp = c.getSharedPreferences("filters", Context.MODE_PRIVATE);
-        JSONArray lists = new JSONArray(fp.getString("lists", "[]"));
-        for (int i = 0; i < lists.length(); i++) {
-            JSONObject l = lists.getJSONObject(i);
-            if (!l.isNull("url")) l.put("updated", 0);
-        }
-        fp.edit().putString("lists", lists.toString()).commit();
-
-        JSONObject filterFiles = root.optJSONObject("filterFiles");
-        if (filterFiles != null) {
-            File dir = new File(c.getFilesDir(), "filters");
-            dir.mkdirs();
-            for (Iterator<String> it = filterFiles.keys(); it.hasNext(); ) {
-                String id = it.next();
-                write(new File(dir, safe(id) + ".txt"), filterFiles.getString(id));
-            }
-        }
-        JSONObject ext = root.optJSONObject("extensionFiles");
-        if (ext != null) {
-            File dir = new File(c.getFilesDir(), "ext");
-            dir.mkdirs();
-            for (Iterator<String> it = ext.keys(); it.hasNext(); ) {
-                String name = it.next();
-                write(new File(dir, safe(name)), ext.getString(name));
             }
         }
         JSONArray bm = root.optJSONArray("bookmarks");
