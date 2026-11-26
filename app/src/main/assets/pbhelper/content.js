@@ -5,92 +5,8 @@
   if (window.__pbHelper) return;
   window.__pbHelper = true;
 
-  // ------------------------------------------------------------------ X / Twitter
-
-  // videa z odpovědí API, které stránka dostává (MP4 v nejvyšší kvalitě); jen v paměti stránky
-  const xs = { store: {}, order: [] };
-  let isX = /(^|\.)(x|twitter)\.com$/.test(location.hostname);
-
-  function walk(o, depth) {
-    if (!o || typeof o !== "object" || depth > 60) return;
-    if (Array.isArray(o)) { for (const x of o) walk(x, depth + 1); return; }
-    const media = o.extended_entities && o.extended_entities.media;
-    if (media && o.id_str) {
-      for (const m of media) {
-        const vi = m.video_info;
-        if (!vi || !vi.variants) continue;
-        let best = null;
-        for (const v of vi.variants) {
-          if (v.content_type === "video/mp4" && (!best || (v.bitrate || 0) > (best.bitrate || 0))) best = v;
-        }
-        if (!best) continue;
-        const id = m.id_str || m.media_key || best.url;
-        const parts = (m.expanded_url || "").split("/");
-        if (!xs.store[id]) xs.order.push(id);
-        xs.store[id] = {
-          url: best.url,
-          user: parts.length > 3 ? parts[3] : "",
-          tweet: o.id_str,
-          text: (o.full_text || "").replace(/\s+/g, " ").slice(0, 90),
-          w: (m.original_info || {}).width || 0,
-          h: (m.original_info || {}).height || 0,
-          dur: vi.duration_millis || 0,
-          gif: m.type === "animated_gif"
-        };
-      }
-      if (xs.order.length > 600) for (const k of xs.order.splice(0, xs.order.length - 500)) delete xs.store[k];
-    }
-    for (const key in o) if (Object.prototype.hasOwnProperty.call(o, key)) walk(o[key], depth + 1);
-  }
-
-  function take(text) {
-    if (!text || typeof text !== "string" || text.indexOf("video_info") < 0) return;
-    try { walk(JSON.parse(text), 0); } catch (e) {}
-  }
-
-  /** Odposlech odpovědí API ve stránce X (XHR i fetch) – obalí funkce stránky z obsahového skriptu. */
-  function hookX() {
-    const pw = window.wrappedJSObject;
-    if (!pw || typeof exportFunction !== "function") return;
-    try {
-      const proto = pw.XMLHttpRequest.prototype;
-      const send = proto.send;
-      exportFunction(function () {
-        const xhr = this;
-        try {
-          xhr.addEventListener("load", () => {
-            try {
-              const t = xhr.responseType;
-              if (t === "" || t === "text") take(xhr.responseText);
-              else if (t === "json") take(pw.JSON.stringify(xhr.wrappedJSObject.response));
-            } catch (e) {}
-          });
-        } catch (e) {}
-        return send.apply(xhr, arguments);
-      }, proto, { defineAs: "send" });
-    } catch (e) {}
-    try {
-      const f = pw.fetch;
-      exportFunction(function () {
-        const p = f.apply(pw, arguments);
-        try {
-          p.then((r) => {
-            try {
-              if (/graphql|\/i\/api\//.test(r.url || "")) r.clone().text().then(take, () => {});
-            } catch (e) {}
-          }, () => {});
-        } catch (e) {}
-        return p;
-      }, pw, { defineAs: "fetch" });
-    } catch (e) {}
-  }
-  if (isX) hookX();
-
-  function localX() {
-    const list = [];
-    for (let i = xs.order.length - 1; i >= 0; i--) list.push(xs.store[xs.order[i]]);
-    return list;
-  }
+  // X / Twitter: videa zachytává pozadí z odpovědí sítě (do stránky se nesahá)
+  const isX = /(^|\.)(x|twitter)\.com$/.test(location.hostname);
 
   // naposledy podržený prvek (dlouhý stisk = contextmenu)
   let lastTarget = null, lastX = 0, lastY = 0;
@@ -146,13 +62,13 @@
 
   /** Videa z dat X, která si pozadí poznamenalo pro tenhle panel (nejnovější první). */
   async function xVideos() {
-    // vlastní odposlech ve stránce + to, co zachytilo pozadí z odpovědí sítě
+    // co zachytilo pozadí z odpovědí sítě
     let bg = { has: false, list: [] };
     try {
-      bg = (await browser.runtime.sendMessage({ type: "xvideos" })) || bg;
+      bg = (await browser.runtime.sendMessage({ type: "xvideos", x: isX })) || bg;
     } catch (e) {}
     const list = [], seen = new Set();
-    for (const v of localX().concat(bg.list || [])) if (v && !seen.has(v.url)) { seen.add(v.url); list.push(v); }
+    for (const v of bg.list || []) if (v && !seen.has(v.url)) { seen.add(v.url); list.push(v); }
     return { has: isX || bg.has, list: list };
   }
 

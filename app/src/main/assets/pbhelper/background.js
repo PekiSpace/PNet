@@ -107,8 +107,11 @@ function concat(chunks) {
   return out;
 }
 
+// X má service worker: požadavky na API pak jdou z něj (tabId −1) – ty se ukládají společně
+const SW = -1;
+
 browser.webRequest.onBeforeRequest.addListener((details) => {
-  if (details.tabId < 0) return;
+  const tabId = details.tabId < 0 ? SW : details.tabId;
   let filter;
   try {
     filter = browser.webRequest.filterResponseData(details.requestId);
@@ -127,7 +130,7 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
       const hasAd = text.indexOf("promotedMetadata") >= 0;
       if (hasVideo || hasAd) {
         const json = JSON.parse(text);
-        if (hasVideo) walk(json, 0, storeFor(details.tabId));
+        if (hasVideo) walk(json, 0, storeFor(tabId));
         if (hasAd) {
           prune(json, 0);
           out = new TextEncoder().encode(JSON.stringify(json));
@@ -155,10 +158,16 @@ browser.runtime.onMessage.addListener((m, sender) => {
   if (!m || !sender.tab) return;
   if (m.type === "xvideos") {
     // videa z dat X pro panel, ze kterého se ptá stránka (nejnovější první)
-    const x = xstore.get(sender.tab.id);
     const list = [];
-    if (x) for (let i = x.order.length - 1; i >= 0; i--) list.push(x.store[x.order[i]]);
-    return Promise.resolve({ has: !!x, list: list });
+    const stores = [xstore.get(sender.tab.id)];
+    if (m.x) stores.push(xstore.get(SW));       // stránka X: i to, co šlo přes service worker
+    let has = false;
+    for (const x of stores) {
+      if (!x) continue;
+      has = true;
+      for (let i = x.order.length - 1; i >= 0; i--) list.push(x.store[x.order[i]]);
+    }
+    return Promise.resolve({ has: has, list: list });
   }
   if (m.type !== "icon" || sender.tab.incognito) return;
   if (!m.host || iconDone.has(m.host)) return;
