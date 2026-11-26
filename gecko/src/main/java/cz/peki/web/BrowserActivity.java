@@ -90,6 +90,7 @@ public class BrowserActivity extends Activity {
         boolean playing;
         String mediaTitle;
         boolean started;            // už začala načítat skutečná stránka (ne úvodní about:blank)
+        boolean fromHome;           // otevřeno z úvodní stránky – Zpět na začátku historie se tam vrátí
         final Map<String, WebExtension.Action> actions = new HashMap<>();
 
         String url() {
@@ -693,6 +694,8 @@ public class BrowserActivity extends Activity {
     }
 
     private void load(Tab t, String url) {
+        // Gecko úvodní about:blank do historie nezapočítá, takže Zpět by na úvodní stránku nevedlo
+        if (isHome(t) && !isHome(url)) t.fromHome = true;
         t.url = url;
         if (t.session == null) {
             ensure(t);
@@ -738,8 +741,10 @@ public class BrowserActivity extends Activity {
     }
 
     private static boolean isHome(Tab t) {
-        if (t == null) return true;
-        String u = t.url();
+        return t == null || isHome(t.url());
+    }
+
+    private static boolean isHome(String u) {
         return u == null || u.isEmpty() || HOME.equals(u);
     }
 
@@ -1656,8 +1661,18 @@ public class BrowserActivity extends Activity {
             hideKeyboard();
             urlField.clearFocus();
             view.requestFocus();
+        } else if (isHome(current) && current.parent == null) {
+            // na úvodní stránce Zpět aplikaci schová (ne zpátky na předchozí web)
+            if (current.external) closeTab(current);
+            moveTaskToBack(true);
         } else if (current.canBack && current.session != null) {
             current.session.goBack();
+        } else if (current.fromHome && current.session != null) {
+            current.fromHome = false;
+            current.url = HOME;
+            current.session.loadUri(HOME);
+            updateHome();
+            showUrl();
         } else if (current.parent != null) {
             closeTab(current);
         } else if (current.external) {
