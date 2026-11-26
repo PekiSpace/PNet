@@ -91,6 +91,7 @@ public class BrowserActivity extends Activity {
         String mediaTitle;
         boolean started;            // už začala načítat skutečná stránka (ne úvodní about:blank)
         boolean fromHome;           // otevřeno z úvodní stránky – Zpět na začátku historie se tam vrátí
+        String state;               // historie panelu od Gecka (JSON) – pro obnovení po restartu
         final Map<String, WebExtension.Action> actions = new HashMap<>();
 
         String url() {
@@ -417,7 +418,21 @@ public class BrowserActivity extends Activity {
         GeckoSession s = makeSession(t);
         s.open(runtime);
         attachExtensions(s);
-        if (!isHome(t)) s.loadUri(t.url);
+        // obnovený panel i s historií (Zpět funguje i po restartu)
+        GeckoSession.SessionState st = null;
+        if (t.state != null) {
+            try {
+                st = GeckoSession.SessionState.fromString(t.state);
+            } catch (Exception ignored) {
+            }
+            t.state = null;
+        }
+        if (st != null) {
+            t.started = true;
+            s.restoreState(st);
+        } else if (!isHome(t)) {
+            s.loadUri(t.url);
+        }
     }
 
     /** Session otevírá Gecko samo (nové okno, panel z rozšíření) – počkat na otevření. */
@@ -1210,14 +1225,6 @@ public class BrowserActivity extends Activity {
             case 5:
                 openFind();
                 return true;
-            case 6:
-                current.desktop = !current.desktop;
-                if (s != null) {
-                    s.getSettings().setUserAgentMode(current.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
-                    s.getSettings().setViewportMode(current.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
-                    s.reload();
-                }
-                return true;
             case 7:
                 if (isHome(current)) return true;
                 Intent send = new Intent(Intent.ACTION_SEND);
@@ -1260,9 +1267,6 @@ public class BrowserActivity extends Activity {
                 if (ubo != null && ubo.metaData.optionsPageUrl != null) switchTo(newTab(ubo.metaData.optionsPageUrl));
                 return true;
             }
-            case 18:
-                findVideos();
-                return true;
             case 19:
                 quitApp();
                 return true;
@@ -1287,12 +1291,6 @@ public class BrowserActivity extends Activity {
                 return true;
             case 23:
                 askZoom();
-                return true;
-            case 25:
-                startPip(false);
-                return true;
-            case 26:
-                addToHome();
                 return true;
             case 28:
                 print(current);
@@ -1350,6 +1348,39 @@ public class BrowserActivity extends Activity {
             col.addView(hint, col.indexOfChild(grid));
         }
         homeGridFinish(grid);
+
+        // nedávno navštívené weby (jeden na web, ne ty z Rychlého přístupu); v anonymním panelu ne
+        if (prefHistory && !current.priv) {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Bookmarks.Item f : favs) {
+                String h = Uri.parse(f.url).getHost();
+                if (h != null) seen.add(h);
+            }
+            List<HistoryDb.Entry> recent = new ArrayList<>();
+            for (HistoryDb.Entry e : history.recent(null, 200)) {
+                String h = Uri.parse(e.url).getHost();
+                if (h == null || !seen.add(h)) continue;
+                recent.add(e);
+                if (recent.size() == 8) break;
+            }
+            if (!recent.isEmpty()) {
+                homeSection(col, "Nedávno navštívené", v -> onMenu(4));
+                LinearLayout rg = homeGrid(col);
+                for (HistoryDb.Entry e : recent) {
+                    String label = e.title == null || e.title.isEmpty() ? displayUrl(Uri.parse(e.url).getHost()) : e.title;
+                    homeTile(rg, label, e.url, () -> new android.app.AlertDialog.Builder(this)
+                            .setTitle(label)
+                            .setItems(new String[]{"Otevřít v novém panelu", "Smazat z historie"}, (d, w) -> {
+                                if (w == 0) switchTo(newTab(e.url));
+                                else {
+                                    history.delete(e.url);
+                                    updateHome();
+                                }
+                            }).show());
+                }
+                homeGridFinish(rg);
+            }
+        }
         homeView.setVisibility(View.VISIBLE);
     }
 
@@ -1424,46 +1455,7 @@ public class BrowserActivity extends Activity {
         while (row.getChildCount() < 4) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
     }
 
-    // ------------------------------------------------------------------ plocha, tisk
-
-    /** Zástupce webu na ploše (s ikonou webu, nebo s písmenem). */
-    private void addToHome() {
-        android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
-        if (sm == null || !sm.isRequestPinShortcutSupported()) {
-            Toast.makeText(this, "Spouštěč neumí přidat zástupce", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        String url = current.url();
-        String host = Uri.parse(url).getHost();
-        String title = current.title;
-        if (title == null || title.isEmpty()) title = displayUrl(host);
-        int size = 288;
-        Bitmap icon = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        android.graphics.Canvas c = new android.graphics.Canvas(icon);
-        c.drawColor(0xFFF2F4F8);
-        Bitmap fav = Bookmarks.get(this).icon(host);
-        if (fav != null) {
-            int s = 120;
-            c.drawBitmap(fav, null, new android.graphics.Rect((size - s) / 2, (size - s) / 2, (size + s) / 2, (size + s) / 2),
-                    new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
-        } else {
-            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            p.setColor(0xFF1E5BE6);
-            p.setTextSize(110);
-            p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            p.setTextAlign(android.graphics.Paint.Align.CENTER);
-            String base = host == null ? "?" : (host.startsWith("www.") ? host.substring(4) : host);
-            c.drawText(base.substring(0, 1).toUpperCase(), size / 2f, size / 2f + 38, p);
-        }
-        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(this, BrowserActivity.class);
-        android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(this, "web-" + url.hashCode())
-                .setShortLabel(title.length() > 24 ? title.substring(0, 24) : title)
-                .setLongLabel(title)
-                .setIcon(android.graphics.drawable.Icon.createWithAdaptiveBitmap(icon))
-                .setIntent(open)
-                .build();
-        sm.requestPinShortcut(info, null);
-    }
+    // ------------------------------------------------------------------ tisk
 
     /** Tisk přes systém (i uložení jako PDF) – Gecko vyrobí PDF stránky. */
     private void print(Tab t) {
@@ -1928,6 +1920,11 @@ public class BrowserActivity extends Activity {
         }
 
         @Override
+        public void onSessionStateChange(GeckoSession session, GeckoSession.SessionState state) {
+            if (!tab.priv && state != null) tab.state = state.toString();
+        }
+
+        @Override
         public void onProgressChange(GeckoSession session, int p) {
             tab.progress = p;
             if (tab != current) return;
@@ -2001,6 +1998,7 @@ public class BrowserActivity extends Activity {
                 Addons.installUrl(BrowserActivity.this, response.uri, ext -> refreshExtensions());
                 return;
             }
+            askNotifications();
             Downloader.save(BrowserActivity.this, response);
         }
 
@@ -2013,6 +2011,14 @@ public class BrowserActivity extends Activity {
         public void onKill(GeckoSession session) {
             recover(tab);
         }
+    }
+
+    /** Oznámení o dokončeném stahování – na Androidu 13+ se jednou zeptá na povolení. */
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || prefs.getBoolean("asked_notif", false)) return;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        prefs.edit().putBoolean("asked_notif", true).apply();
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 41);
     }
 
     /** Proces se stránkou spadl nebo ho systém ukončil – panel dostane novou session. */
@@ -2572,7 +2578,7 @@ public class BrowserActivity extends Activity {
         if (Prefs.clear(this, Prefs.CLEAR_CACHE)) {
             flags |= StorageController.ClearFlags.NETWORK_CACHE | StorageController.ClearFlags.IMAGE_CACHE;
         }
-        if (tabsToo) prefs.edit().remove("tabs").remove("current").apply();
+        if (tabsToo) clearSavedSession();
         else saveSession();
         quitting = true;
         if (flags != 0) {
@@ -3136,29 +3142,82 @@ public class BrowserActivity extends Activity {
         super.onDestroy();
     }
 
+    /** Panely do souboru (adresa a historie od Gecka); anonymní se neukládají. */
     private void saveSession() {
-        StringBuilder sb = new StringBuilder();
+        JSONArray arr = new JSONArray();
         int cur = 0;
-        int n = 0;
         for (Tab t : tabs) {
             if (t.priv) continue;
             String u = t.url();
             if (u == null || u.isEmpty() || u.startsWith("data:")) u = HOME;
-            if (t == current) cur = n;
-            if (n++ > 0) sb.append('\n');
-            sb.append(u);
+            if (t == current) cur = arr.length();
+            JSONObject o = new JSONObject();
+            try {
+                o.put("url", u);
+                if (t.state != null && !isHome(u)) o.put("state", t.state);
+            } catch (Exception ignored) {
+            }
+            arr.put(o);
         }
-        prefs.edit().putString("tabs", sb.toString()).putInt("current", cur).apply();
+        JSONObject root = new JSONObject();
+        try {
+            root.put("current", cur);
+            root.put("tabs", arr);
+        } catch (Exception ignored) {
+        }
+        String text = root.toString();
+        java.io.File f = new java.io.File(getFilesDir(), "tabs.json");
+        new Thread(() -> {
+            synchronized (BrowserActivity.class) {
+                java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                    out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                } catch (Exception e) {
+                    return;
+                }
+                tmp.renameTo(f);
+            }
+        }).start();
+        prefs.edit().remove("tabs").remove("current").apply();
+    }
+
+    private void clearSavedSession() {
+        new java.io.File(getFilesDir(), "tabs.json").delete();
+        prefs.edit().remove("tabs").remove("current").apply();
     }
 
     private void restoreSession() {
-        String saved = prefs.getString("tabs", "");
-        if (saved.isEmpty()) return;
-        String[] urls = saved.split("\n");
-        int cur = prefs.getInt("current", 0);
+        java.io.File f = new java.io.File(getFilesDir(), "tabs.json");
+        List<String> urls = new ArrayList<>();
+        List<String> states = new ArrayList<>();
+        int cur = 0;
+        if (f.exists()) {
+            try {
+                JSONObject root = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8));
+                cur = root.optInt("current");
+                JSONArray arr = root.optJSONArray("tabs");
+                if (arr != null) for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    urls.add(o.optString("url", HOME));
+                    states.add(o.optString("state", null));
+                }
+            } catch (Exception ignored) {
+            }
+        } else {
+            // starší verze: jen adresy v nastavení
+            String saved = prefs.getString("tabs", "");
+            if (!saved.isEmpty()) for (String u : saved.split("\n")) {
+                urls.add(u);
+                states.add(null);
+            }
+            cur = prefs.getInt("current", 0);
+        }
         Tab sel = null;
-        for (int i = 0; i < urls.length; i++) {
-            Tab t = newTab(urls[i]);     // session (a načtení) až při zobrazení
+        for (int i = 0; i < urls.size(); i++) {
+            Tab t = newTab(urls.get(i));     // session (a načtení) až při zobrazení
+            t.state = states.get(i);
             if (i == cur) sel = t;
         }
         if (sel == null && !tabs.isEmpty()) sel = tabs.get(tabs.size() - 1);

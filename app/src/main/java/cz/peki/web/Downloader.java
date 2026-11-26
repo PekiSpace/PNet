@@ -204,8 +204,39 @@ final class Downloader {
             boolean done = ok;
             main.post(() -> Toast.makeText(app, done ? "Staženo: " + name : "Stažení se nepovedlo: " + name,
                     Toast.LENGTH_SHORT).show());
+            if (ok && it.uri != null) notifyDone(app, it);
             if (finalTotal < 0) progress.remove(it.id);
         });
+    }
+
+    private static final String CHANNEL = "downloads";
+
+    /** Oznámení „Staženo“ – klepnutím se soubor otevře. */
+    private static void notifyDone(Context c, Item it) {
+        if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+        if (nm == null) return;
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(new android.app.NotificationChannel(CHANNEL, "Stažené soubory",
+                    android.app.NotificationManager.IMPORTANCE_LOW));
+        }
+        android.content.Intent open = new android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(Uri.parse(it.uri), it.mime)
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, it.id.hashCode(), open,
+                android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+        android.app.Notification n = new android.app.Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_download)
+                .setContentTitle("Staženo")
+                .setContentText(it.name)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build();
+        try {
+            nm.notify(it.id.hashCode(), n);
+        } catch (Exception ignored) {
+        }
     }
 
     private static long copy(InputStream in, OutputStream out, String id) throws Exception {
