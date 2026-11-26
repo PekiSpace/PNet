@@ -22,10 +22,6 @@ final class Prefs {
     static final String BG_AUDIO = "bg_audio";
     static final String EDGE_SWIPE = "edge_swipe";
     static final String PULL_REFRESH = "pull_refresh";
-    static final String CLEAR_HISTORY = "clear_history";
-    static final String CLEAR_COOKIES = "clear_cookies";
-    static final String CLEAR_CACHE = "clear_cache";
-    static final String CLEAR_TABS = "clear_tabs";
 
     /** Vyhledávače: klíč, název, adresa (dotaz se přidá na konec). */
     static final String[][] ENGINES = {
@@ -118,10 +114,6 @@ final class Prefs {
 
     static boolean pullRefresh(Context c) {
         return of(c).getBoolean(PULL_REFRESH, true);
-    }
-
-    static boolean clear(Context c, String key) {
-        return of(c).getBoolean(key, false);
     }
 
     /** Velikost písma pro konkrétní web (nebo výchozí). */

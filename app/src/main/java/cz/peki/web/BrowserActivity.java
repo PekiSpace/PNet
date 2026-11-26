@@ -1249,9 +1249,6 @@ public class BrowserActivity extends Activity {
                 if (ubo != null && ubo.metaData.optionsPageUrl != null) switchTo(newTab(ubo.metaData.optionsPageUrl));
                 return true;
             }
-            case 19:
-                quitApp();
-                return true;
             case 20:
                 startActivityForResult(new Intent(this, BookmarksActivity.class), REQ_BOOKMARKS);
                 return true;
@@ -2557,31 +2554,6 @@ public class BrowserActivity extends Activity {
         pullIcon.setAlpha(Math.min(1f, t / dp(70)));
     }
 
-    // ------------------------------------------------------------------ mazání při ukončení
-
-    private void quitApp() {
-        boolean tabsToo = Prefs.clear(this, Prefs.CLEAR_TABS);
-        if (Prefs.clear(this, Prefs.CLEAR_HISTORY)) history.clear();
-        long flags = 0;
-        if (Prefs.clear(this, Prefs.CLEAR_COOKIES)) {
-            flags |= StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.SITE_DATA
-                    | StorageController.ClearFlags.DOM_STORAGES | StorageController.ClearFlags.AUTH_SESSIONS;
-        }
-        if (Prefs.clear(this, Prefs.CLEAR_CACHE)) {
-            flags |= StorageController.ClearFlags.NETWORK_CACHE | StorageController.ClearFlags.IMAGE_CACHE;
-        }
-        if (tabsToo) clearSavedSession();
-        else saveSession();
-        quitting = true;
-        if (flags != 0) {
-            runtime.getStorageController().clearData(flags).accept(v -> finishAndRemoveTask(), e -> finishAndRemoveTask());
-        } else {
-            finishAndRemoveTask();
-        }
-    }
-
-    private boolean quitting;
-
     // ------------------------------------------------------------------ velikost písma po webech
 
     private void askZoom() {
@@ -3100,7 +3072,7 @@ public class BrowserActivity extends Activity {
         isResumed = false;
         saveSession();
         Tab t = current;
-        if (t == null || t.session == null || quitting) return;
+        if (t == null || t.session == null) return;
         if (isInPictureInPictureMode()) return;    // video běží v okénku
         if (t.playing && t.media != null && Prefs.bgAudio(this)) {
             // zvuk na pozadí: panel zůstane aktivní, oznámení s Pozastavit
@@ -3170,11 +3142,6 @@ public class BrowserActivity extends Activity {
                 tmp.renameTo(f);
             }
         }).start();
-        prefs.edit().remove("tabs").remove("current").apply();
-    }
-
-    private void clearSavedSession() {
-        new java.io.File(getFilesDir(), "tabs.json").delete();
         prefs.edit().remove("tabs").remove("current").apply();
     }
 

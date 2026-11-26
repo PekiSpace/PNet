@@ -281,18 +281,11 @@ public class SettingsActivity extends Activity {
             });
         }
 
-        c = card("Při ukončení (⏻ v menu) smazat");
-        toggle(c, "Historii", Prefs.clear(this, Prefs.CLEAR_HISTORY), v -> put(Prefs.CLEAR_HISTORY, v));
-        toggle(c, "Cookies a data webů (odhlásí tě)", Prefs.clear(this, Prefs.CLEAR_COOKIES), v -> put(Prefs.CLEAR_COOKIES, v));
-        toggle(c, "Mezipaměť", Prefs.clear(this, Prefs.CLEAR_CACHE), v -> put(Prefs.CLEAR_CACHE, v));
-        toggle(c, "Otevřené panely", Prefs.clear(this, Prefs.CLEAR_TABS), v -> put(Prefs.CLEAR_TABS, v));
-        note(c, "Anonymní panely se mažou vždy, hned po zavření posledního.");
-
         c = card("Přihlašování");
         toggle(c, "Vyplňování ze správce hesel", Prefs.autofill(this), v -> put(Prefs.AUTOFILL, v));
         android.view.autofill.AutofillManager am = getSystemService(android.view.autofill.AutofillManager.class);
         boolean service = am != null && am.isEnabled();
-        note(c, service ? "Služba automatického vyplňování je zapnutá. Nabídka se ukáže po klepnutí do pole; jinak menu → Vyplnit přihlášení."
+        note(c, service ? "Služba automatického vyplňování je zapnutá. Nabídka se ukáže po klepnutí do pole."
                 : "Služba automatického vyplňování není nastavená. Vyber svůj správce hesel v nastavení Androidu.");
         button(c, "Nastavení automatického vyplňování v Androidu", false, this::openAutofillSettings);
 
@@ -337,7 +330,7 @@ public class SettingsActivity extends Activity {
         toggle(c, "JavaScript", Prefs.javascript(this), v -> put(Prefs.JAVASCRIPT, v));
         note(c, "Bez JavaScriptu je většina webů rychlejší, ale spousta jich nebude fungovat.");
         toggle(c, "Vyskakovací okna i bez klepnutí", Prefs.popups(this), v -> put(Prefs.POPUPS, v));
-        note(c, "Projeví se po novém spuštění prohlížeče (⏻ v menu).");
+        note(c, "Projeví se po novém spuštění aplikace (zavři ji v přehledu aplikací).");
         toggle(c, "Nové panely ve verzi pro počítač", Prefs.desktop(this), v -> put(Prefs.DESKTOP, v));
 
         c = card("Video a zvuk");

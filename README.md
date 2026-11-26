@@ -8,7 +8,7 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 - další rozšíření z podepsaných .xpi: menu → Rozšíření → Načíst ze souboru, nebo rovnou z addons.mozilla.org (tlačítko Přidat do Firefoxu). Uživatelské skripty a styly přes Violentmonkey / Stylus
 - vestavěný pomocník `assets/pbhelper` (vlastní rozšíření, mluví s aplikací přes native messaging): hledání videí a obraz v obraze, ikony webů, videa z X a vyhazování sponzorovaných příspěvků přímo z odpovědí API X
 - dlouhý stisk na odkazu / obrázku / videu: nabídka (nový panel, anonymní panel, kopírovat, sdílet, stáhnout, obraz v obraze)
-- vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování, např. Proton Pass)
+- vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování, např. Proton Pass) – nabídka po klepnutí do pole
 - oblíbené se složkami (hvězdička v menu), úpravy, přesuny, pořadí; import a export HTML (Firefox, Waterfox, Chrome, Brave …)
 - úvodní stránka nového panelu: dlaždice ze složky Rychlý přístup s ikonami webů
 - anonymní panely: nic se neukládá, po zavření posledního se data smažou
@@ -18,10 +18,11 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 - velikost písma zapamatovaná pro jednotlivé weby, tmavé weby (weby s vlastním tmavým režimem; ostatní ztmaví rozšíření Dark Reader)
 - oprávnění webů (kamera, mikrofon, poloha, DRM) – dotaz, zapamatování, správa v nastavení
 - stahování: soubor dostane od Gecka i s přihlášením (cookies) a uloží ho do složky Stažené; přehled stažených souborů
-- historie (hledání, mazání po jedné i celá), mazání historie, cookies, mezipaměti a panelů při ukončení (⏻)
+- historie (hledání, mazání po jedné i celá); mazání historie, cookies a mezipaměti v nastavení
 - záloha a obnova (nastavení, oblíbené, písmo po webech, oprávnění) do jednoho souboru JSON
-- hledání na stránce, tisk / PDF, sdílení, otevření v jiné aplikaci, dialogy stránek (výběr, datum, soubory, přihlášení HTTP)
-- menu jako panel zdola (seznam funkcí, řádek webu, rozšíření, dlaždice, řada ikon); ikony Material Symbols (Apache 2.0)
+- hledání na stránce, uložení jako PDF, sdílení, dialogy stránek (výběr, datum, soubory, přihlášení HTTP)
+- panel nástrojů pod adresou (zpět, vpřed, obnovit, zavřít panel, nový panel), schovává se spolu s ní
+- menu jako panel zdola (seznam funkcí, řádek webu, rozšíření, dlaždice); ikony Material Symbols (Apache 2.0)
 - lze nastavit jako výchozí prohlížeč
 
 Soukromí: předvolby Gecka (`Gecko.java`) vypínají telemetrii, Remote Settings, Safe Browsing, detekci portálu, DNS přes HTTPS, přednačítání a aktualizace z Mozilly; rozšíření se samy neaktualizují. Cookies třetích stran jsou blokované (nebo oddělené pro každý web). Kamera, mikrofon a poloha jen po dotazu. Historie je jen v telefonu.
