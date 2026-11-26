@@ -29,7 +29,7 @@ public class PekiApp extends Application {
                     version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                 } catch (Exception ignored) {
                 }
-                String text = "PBrowser " + version + " · Android " + android.os.Build.VERSION.RELEASE
+                String text = "PNet " + version + " · Android " + android.os.Build.VERSION.RELEASE
                         + " · " + android.os.Build.MODEL + "\nvlákno: " + thread.getName() + "\n\n" + trace;
                 try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), CRASH_FILE))) {
                     out.write(text.getBytes(StandardCharsets.UTF_8));

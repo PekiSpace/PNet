@@ -14,7 +14,7 @@ import java.util.Set;
 /**
  * Záloha a obnova do jednoho souboru (JSON): nastavení, oblíbené, velikost písma po webech, oprávnění webů a schované prvky.
  * Historie, cookies a rozšíření (mají vlastní zálohu, např. uBO) se nezálohují.
- * Formát je stejný jako u PBrowseru nad WebView – jde obnovit i jeho záloha (filtry a skripty se přeskočí).
+ * Jde obnovit i záloha z dřívějšího PBrowseru (i z verze nad WebView – filtry a skripty se přeskočí).
  */
 final class Backup {
     private static final String[] PREFS = {"settings", "zoom", "perms", "hidden"};
@@ -24,7 +24,7 @@ final class Backup {
 
     static String export(Context c) throws Exception {
         JSONObject root = new JSONObject();
-        root.put("app", "PBrowser");
+        root.put("app", "PNet");
         root.put("format", 1);
         root.put("created", System.currentTimeMillis());
 
@@ -40,7 +40,8 @@ final class Backup {
     /** Obnoví zálohu. Aplikace se pak musí spustit znovu (načte nová nastavení). */
     static void restore(Context c, String json) throws Exception {
         JSONObject root = new JSONObject(json);
-        if (!"PBrowser".equals(root.optString("app"))) throw new IOException("Tohle není záloha PBrowseru");
+        String app = root.optString("app");
+        if (!"PNet".equals(app) && !"PBrowser".equals(app)) throw new IOException("Tohle není záloha PNetu");
 
         JSONObject prefs = root.optJSONObject("prefs");
         if (prefs != null) {

@@ -11,7 +11,6 @@ final class Prefs {
     static final String THIRD_PARTY_COOKIES = "third_party_cookies";
     static final String JAVASCRIPT = "javascript";
     static final String POPUPS = "popups";
-    static final String DARK_WEB = "dark_web";
     static final String TEXT_ZOOM = "text_zoom";
     static final String HIDE_BAR = "hide_bar";
     static final String SWIPE_TABS = "swipe_tabs";
@@ -69,10 +68,6 @@ final class Prefs {
 
     static boolean popups(Context c) {
         return of(c).getBoolean(POPUPS, false);
-    }
-
-    static boolean darkWeb(Context c) {
-        return of(c).getBoolean(DARK_WEB, false);
     }
 
     static int textZoom(Context c) {

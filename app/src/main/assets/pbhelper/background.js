@@ -1,4 +1,4 @@
-// PBrowser – vestavěný pomocník (pozadí).
+// PNet – vestavěný pomocník (pozadí).
 // Spojení s aplikací (native messaging „pbrowser“) pro ikony webů, styly schovaných prvků, sponzorované příspěvky
 // na X přímo z odpovědí API. Nic se nikam neposílá.
 "use strict";

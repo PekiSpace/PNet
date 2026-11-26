@@ -1,0 +1,46 @@
+# Jednou týdně zkontroluje novou verzi GeckoView (jádro Firefoxu – bezpečnostní opravy).
+# Když je novější: zvedne ji v app/build.gradle.kts, zvýší verzi PNetu a spustí sestavení APK.
+name: Aktualizace GeckoView
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"    # pondělí 3:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Nová verze?
+        id: v
+        run: |
+          NEW=$(curl -fsSL https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml | grep -oP '<release>\K[^<]+' || true)
+          CUR=$(grep -oP 'org.mozilla.geckoview:geckoview:\K[^"]+' app/build.gradle.kts)
+          echo "Teď: $CUR, nejnovější: $NEW"
+          if [ -z "$NEW" ] || [ "$NEW" = "$CUR" ] || [ "$(printf '%s\n%s\n' "$CUR" "$NEW" | sort -V | tail -1)" != "$NEW" ]; then
+            echo "update=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CODE=$(grep -oP 'val appVersionCode = \K[0-9]+' app/build.gradle.kts)
+          NAME=$(grep -oP 'val appVersionName = "\K[^"]+' app/build.gradle.kts)
+          NEWNAME="${NAME%%.*}.$(( ${NAME#*.} + 1 ))"
+          sed -i "s/geckoview:geckoview:$CUR/geckoview:geckoview:$NEW/" app/build.gradle.kts
+          sed -i "s/val appVersionCode = $CODE/val appVersionCode = $((CODE + 1))/" app/build.gradle.kts
+          sed -i "s/val appVersionName = \"$NAME\"/val appVersionName = \"$NEWNAME\"/" app/build.gradle.kts
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "PNet $NEWNAME: GeckoView $NEW"
+          git push
+          echo "update=true" >> "$GITHUB_OUTPUT"
+
+      - name: Sestavit APK
+        if: steps.v.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --ref main

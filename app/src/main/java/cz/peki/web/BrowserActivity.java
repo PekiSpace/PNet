@@ -183,11 +183,11 @@ public class BrowserActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(tv);
         new android.app.AlertDialog.Builder(this)
-                .setTitle("PBrowser minule spadl")
+                .setTitle("PNet minule spadl")
                 .setView(sv)
                 .setPositiveButton("Kopírovat", (d, w) -> {
                     android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("PBrowser pád", report));
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("PNet pád", report));
                     Toast.makeText(this, "Zkopírováno", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("Zavřít", null)
@@ -1133,7 +1133,13 @@ public class BrowserActivity extends Activity {
             head.setGravity(Gravity.CENTER_VERTICAL);
             head.setPadding(dp(20), dp(6), dp(8), dp(6));
             String title = current.title;
-            TextView name = Ui.line(this, host != null ? displayUrl(host) : (title == null ? "" : title), 17, Ui.TEXT_DIM);
+            TextView name = Ui.line(this, (host != null ? displayUrl(host) : (title == null ? "" : title)) + "  ›", 17, Ui.TEXT_DIM);
+            name.setPadding(0, dp(10), 0, dp(10));
+            if (host != null) name.setOnClickListener(v -> {
+                // nastavení tohohle webu na jednom místě
+                sheet.dismiss();
+                siteSettings(current, host);
+            });
             head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
             if (ubo != null) {
                 // uBO: ikona a počet zablokovaných na stránce; klepnutí = jeho okno (vypnutí pro web apod.)
@@ -1397,7 +1403,7 @@ public class BrowserActivity extends Activity {
         ImageView li = new ImageView(this);
         li.setImageResource(R.mipmap.ic_launcher);
         logo.addView(li, new LinearLayout.LayoutParams(dp(52), dp(52)));
-        TextView lt = Ui.text(this, "PBrowser", 26, Ui.TEXT);
+        TextView lt = Ui.text(this, "PNet", 26, Ui.TEXT);
         lt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         lt.setPadding(dp(12), 0, 0, 0);
         logo.addView(lt);
@@ -1573,7 +1579,7 @@ public class BrowserActivity extends Activity {
     /** Tisk přes systém (i uložení jako PDF) – Gecko vyrobí PDF stránky. */
     private void print(Tab t) {
         if (t == null || t.session == null) return;
-        String title = t.title == null || t.title.isEmpty() ? "PBrowser" : t.title;
+        String title = t.title == null || t.title.isEmpty() ? "PNet" : t.title;
         t.session.saveAsPdf().accept(pdf -> {
             if (pdf == null) return;
             android.print.PrintManager pm = (android.print.PrintManager) getSystemService(PRINT_SERVICE);
@@ -2758,6 +2764,127 @@ public class BrowserActivity extends Activity {
                 })
                 .setNegativeButton("Jen teď", null)
                 .show();
+    }
+
+    // ------------------------------------------------------------------ nastavení webu
+
+    /** Všechno pro jeden web: písmo, oprávnění, schované prvky, blokování reklam, data webu. */
+    private void siteSettings(Tab t, String host) {
+        android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(16), dp(18), dp(18));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF0B0C0F);
+        bg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
+        root.setBackground(bg);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        Bitmap ic = Bookmarks.get(this).icon(host);
+        if (ic != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(ic);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(24), dp(24));
+            ilp.rightMargin = dp(12);
+            head.addView(iv, ilp);
+        }
+        head.addView(Ui.line(this, displayUrl(host), 20, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(head);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.round(0xFF15171B, dp(20)));
+        card.setPadding(0, dp(4), 0, dp(4));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+        clp.topMargin = dp(14);
+        root.addView(card, clp);
+
+        // písmo
+        siteRow(card, "Velikost písma", Prefs.zoomFor(this, host) + " %", () -> {
+            d.dismiss();
+            askZoom();
+        });
+
+        // blokování reklam (uBO – vypnutí pro web je v jeho okně)
+        WebExtension ubo = exts.get(Addons.UBO_ID);
+        if (ubo != null) {
+            WebExtension.Action a = actionFor(ubo.id);
+            String badge = a != null && a.badgeText != null && !a.badgeText.isEmpty() ? "zablokováno " + a.badgeText : "uBlock Origin";
+            siteRow(card, "Blokování reklam", badge, () -> {
+                d.dismiss();
+                clickExtension(ubo.id);
+            });
+        }
+
+        // schované prvky
+        int hidden = Prefs.hiddenFor(this, host).size();
+        siteRow(card, "Schované prvky", hidden == 0 ? "žádné" : String.valueOf(hidden), hidden == 0 ? () -> {
+            d.dismiss();
+            onMenu(29);
+        } : () -> new android.app.AlertDialog.Builder(this)
+                .setMessage("Ukázat na " + displayUrl(host) + " zase všechny schované prvky? Projeví se po obnovení stránky.")
+                .setPositiveButton("Ukázat", (x, w) -> {
+                    Prefs.hidden(this).edit().remove(host.startsWith("www.") ? host.substring(4) : host).apply();
+                    d.dismiss();
+                    if (t.session != null) t.session.reload();
+                })
+                .setNegativeButton("Zrušit", null)
+                .show());
+
+        // oprávnění
+        SharedPreferences sp = Prefs.perms(this);
+        for (String type : new String[]{"camera", "mic", "location", "drm"}) {
+            String key = host + "|" + type;
+            if (!sp.contains(key)) continue;
+            boolean allow = sp.getBoolean(key, false);
+            String label = PERM_NAMES.get(type);
+            label = label.substring(0, 1).toUpperCase() + label.substring(1);
+            siteRow(card, label, allow ? "povoleno" : "zakázáno", () -> {
+                sp.edit().remove(key).apply();
+                Toast.makeText(this, "Příště se web zeptá znovu", Toast.LENGTH_SHORT).show();
+                d.dismiss();
+            });
+        }
+
+        // data webu
+        siteRow(card, "Smazat cookies a data webu", "odhlásí tě", () -> new android.app.AlertDialog.Builder(this)
+                .setMessage("Smazat cookies a uložená data " + displayUrl(host) + "? Web tě odhlásí.")
+                .setPositiveButton("Smazat", (x, w) -> runtime.getStorageController().clearDataFromBaseDomain(host,
+                                StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.SITE_DATA
+                                        | StorageController.ClearFlags.DOM_STORAGES | StorageController.ClearFlags.AUTH_SESSIONS)
+                        .accept(v -> {
+                            Toast.makeText(this, "Smazáno", Toast.LENGTH_SHORT).show();
+                            d.dismiss();
+                            if (t.session != null) t.session.reload();
+                        }, e -> Toast.makeText(this, "Nepovedlo se", Toast.LENGTH_SHORT).show()))
+                .setNegativeButton("Zrušit", null)
+                .show());
+
+        d.setContentView(root);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.setDimAmount(0.5f);
+            w.setWindowAnimations(android.R.style.Animation_InputMethod);
+        }
+        d.show();
+    }
+
+    private void siteRow(LinearLayout parent, String label, String value, Runnable click) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(18), 0, dp(18), 0);
+        r.setClickable(true);
+        r.addView(Ui.line(this, label, 15, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView v = Ui.line(this, value + "  ›", 14, Ui.TEXT_DIM);
+        v.setPadding(dp(10), 0, 0, 0);
+        r.addView(v);
+        r.setOnClickListener(x -> click.run());
+        parent.addView(r, new LinearLayout.LayoutParams(-1, dp(50)));
     }
 
     // ------------------------------------------------------------------ oprávnění webů

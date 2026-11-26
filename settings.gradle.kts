@@ -10,5 +10,5 @@ dependencyResolutionManagement {
         }
     }
 }
-rootProject.name = "PBrowser"
+rootProject.name = "PNet"
 include(":app")

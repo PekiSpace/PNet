@@ -28,7 +28,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Stahování z PBrowseru: soubory zapsané aplikací (z Gecka) a stažení přes systémového správce. */
+/** Stahování z PNetu: soubory zapsané aplikací (z Gecka) a stažení přes systémového správce. */
 public class DownloadsActivity extends Activity {
 
     // ------------------------------------------------------------------ seznam ID stažených souborů

@@ -345,7 +345,7 @@ final class Bookmarks extends SQLiteOpenHelper {
         b.append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
                 .append("<!-- This is an automatically generated file. It will be read and overwritten. DO NOT EDIT! -->\n")
                 .append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
-                .append("<TITLE>Bookmarks</TITLE>\n<H1>Oblíbené PBrowser</H1>\n");
+                .append("<TITLE>Bookmarks</TITLE>\n<H1>Oblíbené PNet</H1>\n");
         exportFolder(b, ROOT, 0);
         return b.toString();
     }

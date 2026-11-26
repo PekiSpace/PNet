@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "PBrowser",
-  "version": "1.6",
-  "description": "Vestavěný pomocník PBrowseru: obraz v obraze, schovávání prvků, ikony webů, reklamy na X.",
+  "name": "PNet",
+  "version": "1.7",
+  "description": "Vestavěný pomocník PNetu: obraz v obraze, schovávání prvků, ikony webů, reklamy na X.",
   "browser_specific_settings": {
     "gecko": {
       "id": "pbrowser@peki.cz"

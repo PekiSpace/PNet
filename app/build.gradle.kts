@@ -2,11 +2,11 @@ plugins {
     id("com.android.application")
 }
 
-/** PBrowser nad GeckoView (jádro Firefoxu) s přibaleným uBlock Origin. */
-val appVersionCode = 24
-val appVersionName = "0.24"
+/** PNet nad GeckoView (jádro Firefoxu) s přibaleným uBlock Origin. */
+val appVersionCode = 25
+val appVersionName = "0.25"
 
-the<BasePluginExtension>().archivesName.set("PBrowser-$appVersionName")
+the<BasePluginExtension>().archivesName.set("PNet-$appVersionName")
 
 android {
     namespace = "cz.peki.web"

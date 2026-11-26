@@ -117,7 +117,6 @@ final class Gecko {
         GeckoRuntimeSettings s = runtime.getSettings();
         s.setJavaScriptEnabled(Prefs.javascript(c));
         s.getContentBlocking().setCookieBehavior(cookieBehavior(c));
-        s.setPreferredColorScheme(Prefs.darkWeb(c) ? GeckoRuntimeSettings.COLOR_SCHEME_DARK : GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM);
     }
 
     /** Velikost písma (Gecko ji má pro celý prohlížeč – nastavuje se podle webu v aktuálním panelu). */

@@ -94,7 +94,7 @@ public class MediaService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        session = new MediaSession(this, "PBrowser");
+        session = new MediaSession(this, "PNet");
         session.setCallback(new MediaSession.Callback() {
             @Override
             public void onPlay() {
@@ -162,7 +162,7 @@ public class MediaService extends Service {
 
         // zamčená obrazovka a systémové ovládání médií
         MediaMetadata.Builder meta = new MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, title == null || title.isEmpty() ? "PBrowser" : title);
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title == null || title.isEmpty() ? "PNet" : title);
         if (artist != null) meta.putString(MediaMetadata.METADATA_KEY_ARTIST, artist);
         if (duration > 0 && !Double.isInfinite(duration)) meta.putLong(MediaMetadata.METADATA_KEY_DURATION, (long) (duration * 1000));
         session.setMetadata(meta.build());
@@ -183,7 +183,7 @@ public class MediaService extends Service {
                 new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), pf);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         b.setSmallIcon(R.drawable.ic_movie)
-                .setContentTitle(title == null || title.isEmpty() ? "PBrowser přehrává" : title)
+                .setContentTitle(title == null || title.isEmpty() ? "PNet přehrává" : title)
                 .setContentText(artist != null && !artist.isEmpty() ? artist : "Přehrává se na pozadí")
                 .setContentIntent(open)
                 .setOngoing(playing)

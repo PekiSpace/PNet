@@ -1,4 +1,4 @@
-// PBrowser – vestavěný pomocník (ve stránce): obraz v obraze, schovávání prvků a ikona webu.
+// PNet – vestavěný pomocník (ve stránce): obraz v obraze, schovávání prvků a ikona webu.
 // S aplikací mluví přímo (native messaging z obsahu) – každý panel má vlastní spojení.
 "use strict";
 (function () {

@@ -1,4 +1,4 @@
-# PBrowser
+# PNet
 
 Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se drží Waterfoxu pro Android. Balíček `cz.peki.web.gecko`.
 
@@ -16,7 +16,8 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 - jen HTTPS: http adresy se otevřou přes https, když web neumí, zeptá se
 - obnovení stránky tažením dolů, zpět / vpřed tahem od okraje
 - obraz v obraze (automaticky z videa na celé obrazovce, nebo podržením videa) a volitelně zvuk na pozadí s ovládáním v oznámení a na zamčené obrazovce
-- velikost písma zapamatovaná pro jednotlivé weby, tmavé weby (weby s vlastním tmavým režimem; ostatní ztmaví rozšíření Dark Reader)
+- velikost písma zapamatovaná pro jednotlivé weby
+- nastavení webu na jednom místě (klepnutí na název webu v menu): písmo, blokování reklam, schované prvky, oprávnění, smazání cookies a dat webu
 - oprávnění webů (kamera, mikrofon, poloha, DRM) – dotaz, zapamatování, správa v nastavení
 - stahování: soubor dostane od Gecka i s přihlášením (cookies) a uloží ho do složky Stažené; přehled stažených souborů
 - historie (hledání, mazání po jedné i celá); mazání historie, cookies a mezipaměti v nastavení
@@ -28,8 +29,10 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 
 Soukromí: předvolby Gecka (`Gecko.java`) vypínají telemetrii, Remote Settings, Safe Browsing, detekci portálu, DNS přes HTTPS, přednačítání a aktualizace z Mozilly; rozšíření se samy neaktualizují. Cookies třetích stran jsou blokované (nebo oddělené pro každý web). Kamera, mikrofon a poloha jen po dotazu. Historie je jen v telefonu.
 
-APK se sestaví po každém pushi do `main` a objeví se v Releases. GeckoView má přes 60 MB, APK je jen pro arm64.
+APK se sestaví jen na pokyn – commit s `[release]` ve zprávě, nebo ruční spuštění workflow – a objeví se v Releases. GeckoView má přes 60 MB, APK je jen pro arm64.
+
+Jednou týdně (`gecko-update.yml`) se zkontroluje nová verze GeckoView; když je, zvedne se v `app/build.gradle.kts` spolu s verzí PNetu a APK se sestaví samo.
 
 ## Licence
 
-PBrowser je pod licencí GNU GPL v3 (soubor `LICENSE`). GeckoView je pod licencí MPL 2.0, přibalený uBlock Origin (© Raymond Hill a přispěvatelé) pod GPLv3.
+PNet je pod licencí GNU GPL v3 (soubor `LICENSE`). GeckoView je pod licencí MPL 2.0, přibalený uBlock Origin (© Raymond Hill a přispěvatelé) pod GPLv3.
