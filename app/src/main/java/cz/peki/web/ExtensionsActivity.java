@@ -21,6 +21,7 @@ import java.util.List;
 /** Rozšíření (.xpi jako ve Firefoxu): seznam, nastavení, zapnutí/vypnutí, odebrání, načtení ze souboru. */
 public class ExtensionsActivity extends Activity {
     private static final int REQ_XPI = 1;
+    private static final String AMO = "https://addons.mozilla.org/cs/firefox/";
 
     private LinearLayout list;
     private WebExtensionController controller;
@@ -72,7 +73,21 @@ public class ExtensionsActivity extends Activity {
             alp.topMargin = dp(8);
             list.addView(add, alp);
 
-            TextView note = Ui.text(this, "Jen soubory podepsané Mozillou (stažené z addons.mozilla.org). Rozšíření se samy neaktualizují – novější verzi načteš stejně ze souboru.", 13, Ui.TEXT_DIM);
+            TextView amo = Ui.text(this, "Doplňky pro Firefox (addons.mozilla.org)", 15, Ui.TEXT);
+            amo.setGravity(Gravity.CENTER);
+            amo.setPadding(dp(16), dp(14), dp(16), dp(14));
+            amo.setBackground(Ui.round(Ui.CARD, dp(22)));
+            amo.setOnClickListener(v -> {
+                // „Přidat do Firefoxu“ na webu rovnou nainstaluje
+                startActivity(new Intent(this, BrowserActivity.class)
+                        .setAction(BrowserActivity.ACTION_OPEN).putExtra(BrowserActivity.EXTRA_URL, AMO));
+                finish();
+            });
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+            mlp.topMargin = dp(8);
+            list.addView(amo, mlp);
+
+            TextView note = Ui.text(this, "Jen rozšíření podepsaná Mozillou – na addons.mozilla.org stačí klepnout na „Přidat do Firefoxu“, soubor .xpi odtamtud jde načíst i ručně. Rozšíření se samy neaktualizují – novější verzi načteš stejně ze souboru.", 13, Ui.TEXT_DIM);
             note.setPadding(dp(6), dp(10), dp(6), dp(4));
             list.addView(note);
 
