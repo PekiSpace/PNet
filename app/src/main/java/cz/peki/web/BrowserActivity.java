@@ -91,6 +91,7 @@ public class BrowserActivity extends Activity {
         String mediaTitle, mediaArtist;
         double mediaDuration;
         boolean started;            // už začala načítat skutečná stránka (ne úvodní about:blank)
+        boolean holdHome;           // z úvodní stránky: nechat ji vidět, dokud se nový web nevykreslí
         String state;               // historie panelu od Gecka (JSON) – pro obnovení po restartu
         final Map<String, WebExtension.Action> actions = new HashMap<>();
 
@@ -154,7 +155,6 @@ public class BrowserActivity extends Activity {
 
         Addons.setTop(this);
         refreshExtensions();
-        Addons.installBundledUbo(this, this::refreshExtensions);
 
         loadPrefs();
         if (Prefs.restoreTabs(this)) restoreSession();
@@ -858,6 +858,7 @@ public class BrowserActivity extends Activity {
     }
 
     private void load(Tab t, String url) {
+        if (isHome(t) && !isHome(url)) t.holdHome = true;
         t.url = url;
         if (t.session == null) {
             ensure(t);
@@ -1389,7 +1390,8 @@ public class BrowserActivity extends Activity {
     private void updateHome() {
         if (homeView == null) return;
         if (current == null || !isHome(current)) {
-            homeView.setVisibility(View.GONE);
+            // místo prázdné bílé stránky zůstane úvodní stránka, dokud se web nevykreslí
+            if (current == null || !current.holdHome) homeView.setVisibility(View.GONE);
             return;
         }
         homeView.removeAllViews();
@@ -1738,6 +1740,7 @@ public class BrowserActivity extends Activity {
 
     /** Panel přejde na úvodní stránku (Rychlý přístup). */
     private void goHome(Tab t) {
+        t.holdHome = false;
         t.url = HOME;
         t.pageHost = null;
         if (t.session != null) t.session.loadUri(HOME);
@@ -1968,11 +1971,8 @@ public class BrowserActivity extends Activity {
         public void onPageStart(GeckoSession session, String url) {
             tab.progress = 0;
             tab.scrollY = 0;
-            String host = url == null ? null : Uri.parse(url).getHost();
-            if (host != null && !host.equals(tab.pageHost)) {
-                tab.pageHost = host;
-                applyZoom(tab);
-            }
+            // písmo pro nový web se nastaví až při přechodu na novou stránku (onLocationChange) –
+            // jinak by se ještě stará stránka přeskládala v jiné velikosti a probleskla
             if (url != null && !HOME.equals(url)) {
                 tab.url = url;
                 tab.started = true;
@@ -1988,6 +1988,7 @@ public class BrowserActivity extends Activity {
         @Override
         public void onPageStop(GeckoSession session, boolean success) {
             tab.progress = 100;
+            releaseHome(tab);
             if (tab == current) {
                 progress.setVisibility(View.GONE);
                 showUrl();
@@ -2047,6 +2048,11 @@ public class BrowserActivity extends Activity {
         }
 
         @Override
+        public void onFirstContentfulPaint(GeckoSession session) {
+            releaseHome(tab);
+        }
+
+        @Override
         public void onFullScreen(GeckoSession session, boolean full) {
             if (tab != current) return;
             setFullScreen(full);
@@ -2095,6 +2101,13 @@ public class BrowserActivity extends Activity {
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
         prefs.edit().putBoolean("asked_notif", true).apply();
         requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 41);
+    }
+
+    /** Web se začal vykreslovat (nebo načítání skončilo) – úvodní stránka může zmizet. */
+    private void releaseHome(Tab tab) {
+        if (!tab.holdHome) return;
+        tab.holdHome = false;
+        if (tab == current) updateHome();
     }
 
     /** Proces se stránkou spadl nebo ho systém ukončil – panel dostane novou session. */

@@ -3,7 +3,6 @@ package cz.peki.web;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
@@ -22,17 +21,13 @@ import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 
 /**
- * Rozšíření jako ve Firefoxu: instalace z podepsaného .xpi (addons.mozilla.org).
- * uBlock Origin je přibalený a nainstaluje se při prvním spuštění.
+ * Rozšíření jako ve Firefoxu: instalace z podepsaného .xpi (addons.mozilla.org) nebo rovnou z webu.
  */
 final class Addons {
     static final String UBO_ID = "uBlock0@raymondhill.net";
-    private static final String UBO_ASSET = "ublock_origin.xpi";
 
     /** Obrazovka, nad kterou se ukáže dotaz na instalaci. */
     private static WeakReference<Activity> top = new WeakReference<>(null);
-    /** Přibalený uBO se instaluje bez dotazu. */
-    private static boolean autoAllow;
 
     private Addons() {
     }
@@ -65,23 +60,6 @@ final class Addons {
         return String.valueOf(e != null ? e.getMessage() : null);
     }
 
-    /** uBO z přibaleného souboru – jen poprvé (když ho pak odebereš, nevrací se). */
-    static void installBundledUbo(Context c, Runnable done) {
-        SharedPreferences p = c.getSharedPreferences("gecko", Context.MODE_PRIVATE);
-        if (p.getBoolean("ubo_offered", false)) return;
-        File f = new File(c.getCacheDir(), UBO_ASSET);
-        try (InputStream in = c.getAssets().open(UBO_ASSET)) {
-            copy(in, f);
-        } catch (IOException e) {
-            return;
-        }
-        autoAllow = true;
-        install(c, f, ext -> {
-            p.edit().putBoolean("ubo_offered", true).apply();
-            if (done != null) done.run();
-        });
-    }
-
     interface Installed {
         void done(WebExtension ext);
     }
@@ -89,13 +67,11 @@ final class Addons {
     static void install(Context c, File f, Installed done) {
         Context app = c.getApplicationContext();
         Gecko.runtime(c).getWebExtensionController().install(Uri.fromFile(f).toString()).accept(ext -> {
-            autoAllow = false;
             f.delete();
             if (ext == null) return;
             Toast.makeText(app, "Nainstalováno: " + name(ext), Toast.LENGTH_SHORT).show();
             if (done != null) done.done(ext);
         }, e -> {
-            autoAllow = false;
             f.delete();
             Toast.makeText(app, "Rozšíření se nenainstalovalo: " + describe(e), Toast.LENGTH_LONG).show();
         });
@@ -104,7 +80,6 @@ final class Addons {
     /** Odkaz na .xpi (tlačítko „Přidat do Firefoxu“ na addons.mozilla.org) – Gecko ho stáhne a nainstaluje. */
     static void installUrl(Context c, String url, Installed done) {
         Context app = c.getApplicationContext();
-        autoAllow = false;
         Gecko.runtime(c).getWebExtensionController().install(url).accept(ext -> {
             if (ext == null) return;
             Toast.makeText(app, "Nainstalováno: " + name(ext), Toast.LENGTH_SHORT).show();
@@ -122,7 +97,6 @@ final class Addons {
             Toast.makeText(a, "Soubor se nenačetl: " + e.getMessage(), Toast.LENGTH_LONG).show();
             return;
         }
-        autoAllow = false;
         install(a, f, done);
     }
 
@@ -131,9 +105,6 @@ final class Addons {
         @Override
         public GeckoResult<WebExtension.PermissionPromptResponse> onInstallPromptRequest(
                 WebExtension ext, String[] permissions, String[] origins, String[] dataCollection) {
-            if (autoAllow) {
-                return GeckoResult.fromValue(new WebExtension.PermissionPromptResponse(true, true, false));
-            }
             Activity a = top.get();
             if (a == null || a.isFinishing()) {
                 return GeckoResult.fromValue(new WebExtension.PermissionPromptResponse(false, false, false));

@@ -4,7 +4,7 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 
 - adresní řádek dole, při rolování dolů se schová a nahoru se vrátí; tahem do strany po něm přepínáš panely; při psaní napovídá z historie, text bez tečky jde do vyhledávání (DuckDuckGo a další)
 - panely jako mřížka s náhledy, zvlášť normální a anonymní; tahem do strany se zavírají, podržením a přetažením se přeskupují; odkazy s `target=_blank` otevírají nový panel (Zpět ho zavře); otevřené panely se pamatují a načítají se až při zobrazení
-- blokování reklam obstarává **uBlock Origin** jako normální rozšíření (přibalený `app/src/main/assets/ublock_origin.xpi`, instaluje se při prvním spuštění). V menu je u webu jeho ikona s počtem zablokovaných, „Blokování reklam“ otevře jeho nastavení a „Zablokované požadavky“ jeho záznamník
+- blokování reklam: **uBlock Origin** se instaluje jako každé jiné rozšíření (z addons.mozilla.org). Když je nainstalovaný, je v menu u webu jeho ikona s počtem zablokovaných, „Blokování reklam“ otevře jeho nastavení a „Zablokované požadavky“ jeho záznamník
 - další rozšíření z podepsaných .xpi: menu → Rozšíření → Načíst ze souboru, nebo rovnou z addons.mozilla.org (tlačítko Přidat do Firefoxu); aktualizace na tlačítko. Uživatelské skripty a styly přes Violentmonkey / Stylus
 - schovávání prvků na stránce (menu → Schovat prvek): klepnutím vybrat, Větší / Menší, pravidlo se pamatuje pro web; správa v nastavení
 - vestavěný pomocník `assets/pbhelper` (vlastní rozšíření, mluví s aplikací přes native messaging): obraz v obraze, ikony webů, vyhazování sponzorovaných příspěvků přímo z odpovědí API X
@@ -27,7 +27,7 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 - menu jako panel zdola (seznam funkcí, řádek webu, rozšíření, dlaždice); ikony Material Symbols (Apache 2.0)
 - lze nastavit jako výchozí prohlížeč
 
-Soukromí: předvolby Gecka (`Gecko.java`) vypínají telemetrii, Remote Settings, Safe Browsing, detekci portálu, DNS přes HTTPS, přednačítání a aktualizace z Mozilly; rozšíření se samy neaktualizují. Cookies třetích stran jsou blokované (nebo oddělené pro každý web). Kamera, mikrofon a poloha jen po dotazu. Historie je jen v telefonu.
+Soukromí: předvolby Gecka (`Gecko.java`) vypínají telemetrii, Remote Settings, Safe Browsing, detekci portálu, DNS přes HTTPS a aktualizace z Mozilly; chytré přednačítání (učení v telefonu, předem zjištěné adresy a spojení u odkazů) je zapnuté kvůli rychlosti; rozšíření se samy neaktualizují. Cookies třetích stran jsou blokované (nebo oddělené pro každý web). Kamera, mikrofon a poloha jen po dotazu. Historie je jen v telefonu.
 
 APK se sestaví jen na pokyn – commit s `[release]` ve zprávě, nebo ruční spuštění workflow – a objeví se v Releases. GeckoView má přes 60 MB, APK je jen pro arm64.
 
@@ -35,4 +35,4 @@ Jednou týdně (`gecko-update.yml`) se zkontroluje nová verze GeckoView; když 
 
 ## Licence
 
-PNet je pod licencí GNU GPL v3 (soubor `LICENSE`). GeckoView je pod licencí MPL 2.0, přibalený uBlock Origin (© Raymond Hill a přispěvatelé) pod GPLv3.
+PNet je pod licencí GNU GPL v3 (soubor `LICENSE`). GeckoView je pod licencí MPL 2.0.
