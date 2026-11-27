@@ -12,7 +12,7 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 - vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování, např. Proton Pass) – nabídka po klepnutí do pole
 - oblíbené se složkami (hvězdička v menu), úpravy, přesuny, pořadí; import a export HTML (Firefox, Waterfox, Chrome, Brave …)
 - úvodní stránka nového panelu: dlaždice ze složky Rychlý přístup (podržením a přetažením se přeskupují) a nedávno navštívené weby
-- anonymní panely (podržení +): nic se neukládá, po zavření posledního se data smažou; nejde z nich udělat snímek obrazovky
+- anonymní panely (podržení ikony nového panelu): nic se neukládá, po zavření posledního se data smažou; nejde z nich udělat snímek obrazovky
 - jen HTTPS: http adresy se otevřou přes https, když web neumí, zeptá se
 - obnovení stránky tažením dolů, zpět / vpřed tahem od okraje
 - obraz v obraze (automaticky z videa na celé obrazovce, nebo podržením videa) a volitelně zvuk na pozadí s ovládáním v oznámení a na zamčené obrazovce
@@ -23,7 +23,7 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 - historie (hledání, mazání po jedné i celá); mazání historie, cookies a mezipaměti v nastavení
 - záloha a obnova (nastavení, oblíbené, písmo po webech, oprávnění) do jednoho souboru JSON
 - hledání na stránce, „Hledat“ u označeného textu, uložení jako PDF, sdílení, dialogy stránek (výběr, datum, soubory, přihlášení HTTP)
-- panel nástrojů pod adresou (zpět, vpřed, obnovit, zavřít panel, nový panel), schovává se spolu s ní
+- panel nástrojů pod adresou (zpět, vpřed, obnovit, oblíbené s výběrem složky, zavřít panel, nový panel – podržením anonymní), schovává se spolu s ní
 - menu jako panel zdola (seznam funkcí, řádek webu, rozšíření, dlaždice); ikony Material Symbols (Apache 2.0)
 - lze nastavit jako výchozí prohlížeč
 

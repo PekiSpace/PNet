@@ -174,6 +174,34 @@
     }
   }
 
+  // ------------------------------------------------------------------ X: sponzorované příspěvky
+
+  // Pojistka, kdyby reklama prošla odpověďmi API: příspěvek bez času, zato s nápisem „Reklama“ / „Ad“.
+  // Schová se obsah buňky (ne buňka) – X pak sám přepočítá výšky a nezůstane prázdné místo.
+  if (/(^|\.)(x|twitter)\.com$/.test(location.hostname)) {
+    const LABELS = new Set(["Ad", "Ads", "Promoted", "Reklama", "Sponzorováno", "Propagováno", "Sponsored"]);
+    const scan = (root) => {
+      for (const art of root.querySelectorAll('article[data-testid="tweet"]:not([data-pb-seen])')) {
+        art.setAttribute("data-pb-seen", "1");
+        if (art.querySelector("time")) continue;
+        let ad = false;
+        for (const sp of art.querySelectorAll("span")) {
+          if (sp.childElementCount === 0 && LABELS.has(sp.textContent.trim())) { ad = true; break; }
+        }
+        if (!ad) continue;
+        const cell = art.closest('[data-testid="cellInnerDiv"]');
+        const inner = cell && cell.firstElementChild ? cell.firstElementChild : art;
+        inner.style.setProperty("display", "none", "important");
+      }
+    };
+    const start = () => {
+      scan(document);
+      new MutationObserver(() => scan(document)).observe(document.body || document.documentElement, { childList: true, subtree: true });
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
+    else start();
+  }
+
   // ------------------------------------------------------------------ spojení s aplikací
 
   let port = null, tries = 0;

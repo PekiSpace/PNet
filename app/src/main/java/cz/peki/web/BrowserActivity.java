@@ -252,7 +252,7 @@ public class BrowserActivity extends Activity {
         LinearLayout urlRow = new LinearLayout(this);
         urlRow.setOrientation(LinearLayout.HORIZONTAL);
         urlRow.setGravity(Gravity.CENTER_VERTICAL);
-        urlRow.setPadding(dp(8), dp(6), dp(4), dp(2));
+        urlRow.setPadding(dp(8), dp(6), dp(14), dp(2));
         toolbar.addView(urlRow, new LinearLayout.LayoutParams(-1, -2));
 
         urlField = new EditText(this);
@@ -293,21 +293,6 @@ public class BrowserActivity extends Activity {
         urlField.setOnTouchListener(this::onUrlTouch);
         urlRow.addView(urlField, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        ImageView plus = icon(R.drawable.ic_add, Ui.TEXT);
-        plus.setOnClickListener(v -> {
-            switchTo(newTab(HOME));
-            focusUrl();
-        });
-        plus.setOnLongClickListener(v -> {
-            // podržení: rovnou anonymní panel
-            switchTo(newTab(HOME, true));
-            focusUrl();
-            return true;
-        });
-        LinearLayout.LayoutParams plp2 = new LinearLayout.LayoutParams(dp(40), dp(40));
-        plp2.leftMargin = dp(6);
-        urlRow.addView(plus, plp2);
-
         tabsButton = Ui.text(this, "1", 13, Ui.TEXT);
         tabsButton.setGravity(Gravity.CENTER);
         GradientDrawable box = new GradientDrawable();
@@ -316,8 +301,8 @@ public class BrowserActivity extends Activity {
         tabsButton.setBackground(box);
         tabsButton.setOnClickListener(v -> showTabs());
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(24), dp(24));
-        tlp.leftMargin = dp(6);
-        tlp.rightMargin = dp(4);
+        tlp.leftMargin = dp(12);
+        tlp.rightMargin = dp(6);
         urlRow.addView(tabsButton, tlp);
 
         ImageView menu = icon(R.drawable.ic_more_vert, Ui.TEXT);
@@ -335,13 +320,20 @@ public class BrowserActivity extends Activity {
         toolIcon(tools, R.drawable.ic_refresh, v -> {
             if (!isHome(current) && current.session != null) current.session.reload();
         });
+        navStar = toolIcon(tools, R.drawable.ic_star, v -> bookmarkDialog());
         toolIcon(tools, R.drawable.ic_close, v -> {
             closeTab(current);
             if (isHome(current)) focusUrl();
         });
-        toolIcon(tools, R.drawable.ic_note_add, v -> {
+        ImageView newTab = toolIcon(tools, R.drawable.ic_note_add, v -> {
             switchTo(newTab(HOME, current != null && current.priv));
             focusUrl();
+        });
+        newTab.setOnLongClickListener(v -> {
+            // podržení: rovnou anonymní panel
+            switchTo(newTab(HOME, true));
+            focusUrl();
+            return true;
         });
         toolbar.addView(tools, new LinearLayout.LayoutParams(-1, dp(40)));
 
@@ -399,7 +391,7 @@ public class BrowserActivity extends Activity {
         return d;
     }
 
-    private ImageView navBack, navForward;
+    private ImageView navBack, navForward, navStar;
 
     /** Anonymní panel: žádné snímky obrazovky ani náhled v přehledu aplikací. */
     private void setSecure(boolean on) {
@@ -423,6 +415,75 @@ public class BrowserActivity extends Activity {
         boolean back = !isHome(current) || current.parent != null || current.external;
         navBack.setAlpha(back ? 1f : 0.3f);
         navForward.setAlpha(current.canForward ? 1f : 0.3f);
+        boolean page = !isHome(current);
+        boolean fav = page && Bookmarks.get(this).byUrl(current.url()) != null;
+        navStar.setImageResource(fav ? R.drawable.ic_star_fill : R.drawable.ic_star);
+        navStar.setColorFilter(fav ? Ui.ACCENT_LIGHT : Ui.TEXT);
+        navStar.setAlpha(page ? 1f : 0.3f);
+    }
+
+    /** Hvězdička v panelu nástrojů: přidat stránku do vybrané složky oblíbených (nebo odebrat / přesunout). */
+    private void bookmarkDialog() {
+        Tab t = current;
+        if (t == null || isHome(t)) return;
+        Bookmarks bm = Bookmarks.get(this);
+        String url = t.url();
+        String title = t.title == null || t.title.isEmpty() ? displayUrl(url) : t.title;
+        Bookmarks.Item existing = bm.byUrl(url);
+        List<Bookmarks.Item> folders = bm.folders();
+        String[] names = new String[folders.size() + 1];
+        for (int i = 0; i < folders.size(); i++) names[i] = folders.get(i).title;
+        names[folders.size()] = "+ Nová složka…";
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setTitle(existing == null ? "Přidat do oblíbených" : "Přesunout do složky")
+                .setItems(names, (d, w) -> {
+                    if (w == folders.size()) {
+                        newFolderThen(bm, id -> saveBookmark(bm, existing, id, title, url));
+                    } else {
+                        saveBookmark(bm, existing, folders.get(w).id, title, url);
+                    }
+                })
+                .setNegativeButton("Zrušit", null);
+        if (existing != null) {
+            b.setNeutralButton("Odebrat", (d, w) -> {
+                bm.deleteUrl(url);
+                Toast.makeText(this, "Odebráno z oblíbených", Toast.LENGTH_SHORT).show();
+                updateNav();
+                updateHome();
+            });
+        }
+        b.show();
+    }
+
+    private void saveBookmark(Bookmarks bm, Bookmarks.Item existing, long folder, String title, String url) {
+        if (existing != null) bm.update(existing.id, existing.title, existing.url, folder);
+        else bm.add(folder, title, url);
+        Bookmarks.Item f = bm.byId(folder);
+        Toast.makeText(this, "Uloženo do: " + (f != null ? f.title : "Oblíbené"), Toast.LENGTH_SHORT).show();
+        updateNav();
+        updateHome();
+    }
+
+    private interface OnFolder {
+        void done(long id);
+    }
+
+    private void newFolderThen(Bookmarks bm, OnFolder then) {
+        EditText name = new EditText(this);
+        name.setHint("Název složky");
+        name.setSingleLine(true);
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(dp(20), dp(4), dp(20), 0);
+        box.addView(name);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Nová složka v Oblíbených")
+                .setView(box)
+                .setPositiveButton("Vytvořit", (d, w) -> {
+                    String n = name.getText().toString().trim();
+                    if (!n.isEmpty()) then.done(bm.addFolder(Bookmarks.ROOT, n));
+                })
+                .setNegativeButton("Zrušit", null)
+                .show();
     }
 
     // ------------------------------------------------------------------ panely
@@ -1363,6 +1424,7 @@ public class BrowserActivity extends Activity {
                     bm.add(bm.quickAccess(), t == null || t.isEmpty() ? displayUrl(url) : t, url);
                     Toast.makeText(this, "Přidáno do Rychlého přístupu", Toast.LENGTH_SHORT).show();
                 }
+                updateNav();
                 return true;
             }
             case 22:
@@ -3419,6 +3481,7 @@ public class BrowserActivity extends Activity {
         loadPrefs();                         // po návratu z Nastavení
         updateHome();                        // po návratu z Oblíbených
         refreshExtensions();                 // po návratu z Rozšíření
+        updateNav();                         // hvězdička po úpravách v Oblíbených
     }
 
     private static String mediaTitle(Tab t) {
