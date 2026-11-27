@@ -163,6 +163,7 @@ public class BrowserActivity extends Activity {
         }
         if (isHome(current)) focusUrl();
         showLastCrash();
+        clearUploads();
     }
 
     /** Když aplikace minule spadla, ukáže uložený výpis (jde zkopírovat a poslat). */
@@ -2505,12 +2506,16 @@ public class BrowserActivity extends Activity {
         public GeckoResult<PromptResponse> onFilePrompt(GeckoSession session, FilePrompt prompt) {
             GeckoResult<PromptResponse> res = new GeckoResult<>();
             Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE);
-            String[] types = prompt.mimeTypes;
-            if (types != null && types.length == 1 && types[0] != null && types[0].contains("/")) {
-                i.setType(types[0]);
+            // jen skutečné MIME typy (web může poslat i přípony jako „.jpg“ – výběr by pak nic neukázal)
+            List<String> types = new ArrayList<>();
+            if (prompt.mimeTypes != null) for (String t : prompt.mimeTypes) {
+                if (t != null && t.contains("/")) types.add(t.trim());
+            }
+            if (types.size() == 1) {
+                i.setType(types.get(0));
             } else {
                 i.setType("*/*");
-                if (types != null && types.length > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types);
+                if (types.size() > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
             }
             if (prompt.type == FilePrompt.Type.MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             filePrompt = prompt;
@@ -3406,9 +3411,28 @@ public class BrowserActivity extends Activity {
             } else if (data.getData() != null) {
                 uris.add(data.getData());
             }
-            if (uris.isEmpty()) r.complete(p.dismiss());
-            else if (uris.size() == 1) r.complete(p.confirm(this, uris.get(0)));
-            else r.complete(p.confirm(this, uris.toArray(new Uri[0])));
+            if (uris.isEmpty()) {
+                r.complete(p.dismiss());
+                return;
+            }
+            // Gecko potřebuje skutečný soubor – obsah z výběru (content://) se zkopíruje do mezipaměti
+            new Thread(() -> {
+                List<Uri> files = new ArrayList<>();
+                for (Uri u : uris) {
+                    Uri f = toUploadFile(u);
+                    if (f != null) files.add(f);
+                }
+                main.post(() -> {
+                    if (files.isEmpty()) {
+                        Toast.makeText(this, "Soubor se nepodařilo načíst", Toast.LENGTH_SHORT).show();
+                        r.complete(p.dismiss());
+                    } else if (files.size() == 1) {
+                        r.complete(p.confirm(this, files.get(0)));
+                    } else {
+                        r.complete(p.confirm(this, files.toArray(new Uri[0])));
+                    }
+                });
+            }).start();
         } else if ((req == REQ_HISTORY || req == REQ_BOOKMARKS) && res == RESULT_OK && data != null) {
             String url = data.getStringExtra(HistoryActivity.EXTRA_URL);
             if (url == null) return;
@@ -3418,6 +3442,47 @@ public class BrowserActivity extends Activity {
                 load(current, url);
             }
         }
+    }
+
+    /** Zkopíruje vybraný soubor do mezipaměti (se stejným jménem, kvůli příponě) a vrátí file:// adresu. */
+    private Uri toUploadFile(Uri uri) {
+        if ("file".equals(uri.getScheme())) return uri;
+        String name = null;
+        try (android.database.Cursor c = getContentResolver().query(uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) name = c.getString(0);
+        } catch (Exception ignored) {
+        }
+        if (name == null || name.isEmpty()) {
+            String ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(getContentResolver().getType(uri));
+            name = "soubor" + (ext != null ? "." + ext : "");
+        }
+        name = name.replaceAll("[/\\\\]", "_");
+        java.io.File dir = new java.io.File(getCacheDir(), "uploads/" + System.nanoTime());
+        if (!dir.mkdirs()) return null;
+        java.io.File f = new java.io.File(dir, name);
+        try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+             java.io.OutputStream out = new java.io.FileOutputStream(f)) {
+            if (in == null) return null;
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (Exception e) {
+            return null;
+        }
+        return Uri.fromFile(f);
+    }
+
+    /** Kopie nahraných souborů z minula pryč. */
+    private void clearUploads() {
+        java.io.File root = new java.io.File(getCacheDir(), "uploads");
+        new Thread(() -> deleteTree(root)).start();
+    }
+
+    private static void deleteTree(java.io.File f) {
+        java.io.File[] kids = f.listFiles();
+        if (kids != null) for (java.io.File k : kids) deleteTree(k);
+        f.delete();
     }
 
     // ------------------------------------------------------------------ životní cyklus a uložení panelů
