@@ -22,12 +22,13 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 - stahování: soubor dostane od Gecka i s přihlášením (cookies) a uloží ho do složky Stažené; přehled stažených souborů
 - historie (hledání, mazání po jedné i celá); mazání historie, cookies a mezipaměti v nastavení
 - záloha a obnova (nastavení, oblíbené, písmo po webech, oprávnění) do jednoho souboru JSON
+- překlad stránky do jazyka telefonu (Firefox Translations – překládá se v telefonu, z Mozilly se jen jednou stáhne jazykový model)
 - hledání na stránce, „Hledat“ u označeného textu, uložení jako PDF, sdílení, dialogy stránek (výběr, datum, soubory, přihlášení HTTP)
 - panel nástrojů pod adresou (zpět, vpřed, obnovit, oblíbené s výběrem složky, zavřít panel, nový panel – podržením anonymní), schovává se spolu s ní
 - menu jako panel zdola (seznam funkcí, řádek webu, rozšíření, dlaždice); ikony Material Symbols (Apache 2.0)
 - lze nastavit jako výchozí prohlížeč
 
-Soukromí: předvolby Gecka (`Gecko.java`) vypínají telemetrii, Remote Settings, Safe Browsing, detekci portálu, DNS přes HTTPS a aktualizace z Mozilly; chytré přednačítání (učení v telefonu, předem zjištěné adresy a spojení u odkazů) je zapnuté kvůli rychlosti; rozšíření se samy neaktualizují. Cookies třetích stran jsou blokované (nebo oddělené pro každý web). Kamera, mikrofon a poloha jen po dotazu. Historie je jen v telefonu.
+Soukromí: předvolby Gecka (`Gecko.java`) vypínají telemetrii, Safe Browsing, detekci portálu, DNS přes HTTPS a aktualizace z Mozilly; chytré přednačítání (učení v telefonu, předem zjištěné adresy a spojení u odkazů) je zapnuté kvůli rychlosti; Remote Settings Mozilly zůstávají jen kvůli jazykovým modelům pro překlad; rozšíření se samy neaktualizují. Cookies třetích stran jsou blokované (nebo oddělené pro každý web). Kamera, mikrofon a poloha jen po dotazu. Historie je jen v telefonu.
 
 APK se sestaví jen na pokyn – commit s `[release]` ve zprávě, nebo ruční spuštění workflow – a objeví se v Releases. GeckoView má přes 60 MB, APK je jen pro arm64.
 

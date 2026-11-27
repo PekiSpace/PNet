@@ -31,8 +31,8 @@ final class Gecko {
                 "  datareporting.healthreport.uploadEnabled: false",
                 "  datareporting.policy.dataSubmissionEnabled: false",
                 "  browser.crashReports.unsubmittedCheck.enabled: false",
-                // Remote Settings (seznamy, blocklisty, CRLite… ze serverů Mozilly)
-                "  services.settings.server: \"data:,\"",
+                // Remote Settings (server Mozilly) zůstává jen kvůli překladům: jazykové modely se stáhnou
+                // při prvním překladu z daného jazyka. Ostatní, co přes něj jde, je vypnuté níž.
                 "  security.remote_settings.crlite_filters.enabled: false",
                 "  security.remote_settings.intermediates.enabled: false",
                 "  extensions.blocklist.enabled: false",
@@ -76,6 +76,9 @@ final class Gecko {
                 "  browser.region.network.url: \"\"",
                 "  browser.region.update.enabled: false",
                 "  geo.provider.network.url: \"\"",
+                // překlady stránek v telefonu (Firefox Translations); nabídka jen v menu, nic samo nevyskakuje
+                "  browser.translations.enable: true",
+                "  browser.translations.automaticallyPopup: false",
                 // obraz v obraze z menu: video na celou obrazovku i bez klepnutí do stránky
                 "  full-screen-api.allow-trusted-requests-only: false",
                 // vyskakovací okna bez klepnutí (Nastavení → Obsah; projeví se po spuštění)

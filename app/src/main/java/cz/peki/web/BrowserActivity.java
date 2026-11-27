@@ -91,6 +91,8 @@ public class BrowserActivity extends Activity {
         String mediaTitle, mediaArtist;
         double mediaDuration;
         boolean started;            // už začala načítat skutečná stránka (ne úvodní about:blank)
+        String docLang;             // jazyk stránky (rozpozná Gecko)
+        boolean translated;         // stránka je přeložená
         boolean holdHome;           // z úvodní stránky: nechat ji vidět, dokud se nový web nevykreslí
         String state;               // historie panelu od Gecka (JSON) – pro obnovení po restartu
         final Map<String, WebExtension.Action> actions = new HashMap<>();
@@ -525,6 +527,20 @@ public class BrowserActivity extends Activity {
             }
         });
         s.setMediaSessionDelegate(new Media(t));
+        s.setTranslationsSessionDelegate(new org.mozilla.geckoview.TranslationsController.SessionTranslation.Delegate() {
+            @Override
+            public void onTranslationStateChange(GeckoSession session,
+                    org.mozilla.geckoview.TranslationsController.SessionTranslation.TranslationState state) {
+                if (state == null) return;
+                if (state.detectedLanguages != null) t.docLang = state.detectedLanguages.docLangTag;
+                t.translated = state.requestedTranslationPair != null;
+                if (state.error != null && t == current && translating) {
+                    translating = false;
+                    Toast.makeText(BrowserActivity.this, "Překlad se nepovedl: " + state.error, Toast.LENGTH_LONG).show();
+                }
+                if (Boolean.TRUE.equals(state.hasVisibleChange)) translating = false;
+            }
+        });
         s.setSelectionActionDelegate(new Selection(t));
         helper.attach(s);       // obraz v obraze
         t.session = s;
@@ -1181,6 +1197,7 @@ public class BrowserActivity extends Activity {
         // shora dolů (nejpoužívanější dole, blízko palce)
         if (page) sheetRow(items, R.drawable.ic_print, "Uložit jako PDF", sheet, 28);
         if (page) sheetRow(items, R.drawable.ic_search, "Najít na stránce", sheet, 5);
+        if (page) sheetRow(items, R.drawable.ic_translate, current.translated ? "Původní stránka" : "Přeložit stránku", sheet, 30);
         if (page && ubo != null) sheetRow(items, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
         if (page) sheetRow(items, R.drawable.ic_block, "Schovat prvek", sheet, 29);
         if (ubo != null) sheetRow(items, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
@@ -1437,6 +1454,9 @@ public class BrowserActivity extends Activity {
                 return true;
             case 29:
                 pickElement();
+                return true;
+            case 30:
+                translate(current);
                 return true;
             case 28:
                 print(current);
@@ -1713,6 +1733,43 @@ public class BrowserActivity extends Activity {
         android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         cm.setPrimaryClip(android.content.ClipData.newPlainText("odkaz", text));
         Toast.makeText(this, "Zkopírováno", Toast.LENGTH_SHORT).show();
+    }
+
+    // ------------------------------------------------------------------ překlad stránky
+
+    private boolean translating;
+
+    /** Přeloží stránku do jazyka telefonu v telefonu (Firefox Translations), nebo vrátí originál. */
+    private void translate(Tab t) {
+        if (t == null || t.session == null) return;
+        org.mozilla.geckoview.TranslationsController.SessionTranslation st = t.session.getSessionTranslation();
+        if (st == null) {
+            Toast.makeText(this, "Překlad tady není k dispozici", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (t.translated) {
+            st.restoreOriginalPage().accept(v -> t.translated = false,
+                    e -> Toast.makeText(this, "Původní stránka se nevrátila", Toast.LENGTH_SHORT).show());
+            return;
+        }
+        String to = java.util.Locale.getDefault().getLanguage();
+        String from = t.docLang;
+        if (from == null || from.isEmpty()) {
+            Toast.makeText(this, "Jazyk stránky se ještě nepoznal – zkus to, až se načte", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (from.equalsIgnoreCase(to)) {
+            Toast.makeText(this, "Stránka už je v jazyce telefonu", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        translating = true;
+        Toast.makeText(this, "Překládám… (poprvé se stáhne jazykový model)", Toast.LENGTH_SHORT).show();
+        st.translate(from, to, new org.mozilla.geckoview.TranslationsController.SessionTranslation.TranslationOptions.Builder()
+                .downloadModel(true).build())
+                .accept(v -> { }, e -> {
+                    translating = false;
+                    Toast.makeText(this, "Překlad se nepovedl: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
     }
 
     // ------------------------------------------------------------------ schovávání prvků
@@ -2034,6 +2091,7 @@ public class BrowserActivity extends Activity {
         public void onPageStart(GeckoSession session, String url) {
             tab.progress = 0;
             tab.scrollY = 0;
+            tab.translated = false;
             // písmo pro nový web se nastaví až při přechodu na novou stránku (onLocationChange) –
             // jinak by se ještě stará stránka přeskládala v jiné velikosti a probleskla
             if (url != null && !HOME.equals(url)) {
