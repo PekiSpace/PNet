@@ -3,8 +3,8 @@ plugins {
 }
 
 /** PNet nad GeckoView (jádro Firefoxu) s přibaleným uBlock Origin. */
-val appVersionCode = 29
-val appVersionName = "0.29"
+val appVersionCode = 30
+val appVersionName = "0.30"
 
 the<BasePluginExtension>().archivesName.set("PNet-$appVersionName")
 
@@ -16,7 +16,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "cz.peki.web.gecko"
+        applicationId = "cz.peki.pnet"
         minSdk = 26
         targetSdk = 36
         versionCode = appVersionCode

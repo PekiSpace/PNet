@@ -207,9 +207,16 @@ public class BrowserActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
 
+        // stránka přes celou výšku, lišta dole přes ni – při schování lišty se GeckoView nezmenšuje
+        // ani nezvětšuje (dřív se tím stránka přeskládávala a probliknula)
+        FrameLayout content = new FrameLayout(this);
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
         webHolder = new FrameLayout(this);
         webHolder.setBackgroundColor(0xFFFFFFFF);
-        root.addView(webHolder, new LinearLayout.LayoutParams(-1, 0, 1f));
+        content.addView(webHolder, new FrameLayout.LayoutParams(-1, -1));
+        bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        content.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         view = new PGeckoView(this);
         view.setTouchHook(new PGeckoView.TouchHook() {
@@ -231,27 +238,36 @@ public class BrowserActivity extends Activity {
         progress.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
         progress.setProgressBackgroundTintList(ColorStateList.valueOf(0x00000000));
         progress.setVisibility(View.GONE);
-        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM);
-        webHolder.addView(progress, plp);
+        bottomBar.addView(progress, new LinearLayout.LayoutParams(-1, dp(3)));
         homeView = new ScrollView(this);
         homeView.setBackgroundColor(Ui.BG);
         homeView.setFillViewport(true);
+        homeView.setClipToPadding(false);
         homeView.setVisibility(View.GONE);
-        webHolder.addView(homeView, webHolder.indexOfChild(progress), new FrameLayout.LayoutParams(-1, -1));
+        webHolder.addView(homeView, new FrameLayout.LayoutParams(-1, -1));
 
         // návrhy z historie při psaní adresy
         suggestBox = new LinearLayout(this);
         suggestBox.setOrientation(LinearLayout.VERTICAL);
         suggestBox.setBackgroundColor(Ui.CARD);
         suggestBox.setVisibility(View.GONE);
-        root.addView(suggestBox, new LinearLayout.LayoutParams(-1, -2));
+        bottomBar.addView(suggestBox, new LinearLayout.LayoutParams(-1, -2));
 
         // --- spodní lišta
         // adresní řádek a pod ním panel nástrojů – schovávají se spolu
         toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.VERTICAL);
         toolbar.setBackgroundColor(Ui.BG);
-        root.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
+        bottomBar.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
+        toolbar.addOnLayoutChangeListener((v, l, t2, r, b, ol, ot, or, ob) -> {
+            int h = b - t2;
+            if (h > 0 && h != toolbarH) {
+                toolbarH = h;
+                view.setDynamicToolbarMaxHeight(h);
+                homeView.setPadding(0, 0, 0, h);
+            }
+            updateClip();
+        });
         LinearLayout urlRow = new LinearLayout(this);
         urlRow.setOrientation(LinearLayout.HORIZONTAL);
         urlRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -326,7 +342,6 @@ public class BrowserActivity extends Activity {
         navStar = toolIcon(tools, R.drawable.ic_star, v -> bookmarkDialog());
         toolIcon(tools, R.drawable.ic_close, v -> {
             closeTab(current);
-            if (isHome(current)) focusUrl();
         });
         ImageView newTab = toolIcon(tools, R.drawable.ic_note_add, v -> {
             switchTo(newTab(HOME, current != null && current.priv));
@@ -374,7 +389,7 @@ public class BrowserActivity extends Activity {
         findBar.addView(Ui.iconButton(this, "▲", v -> find(null, GeckoSession.FINDER_FIND_BACKWARDS)));
         findBar.addView(Ui.iconButton(this, "▼", v -> find(null, 0)));
         findBar.addView(Ui.iconButton(this, "✕", v -> closeFind()));
-        root.addView(findBar, new LinearLayout.LayoutParams(-1, -2));
+        bottomBar.addView(findBar, new LinearLayout.LayoutParams(-1, -2));
 
         // --- přehled panelů
         tabsOverlay = new FrameLayout(this);
@@ -1076,24 +1091,36 @@ public class BrowserActivity extends Activity {
         else if (scrollAcc < -dp(24)) showBar();
     }
 
+    private LinearLayout bottomBar;
+    private int toolbarH;
+
+    /** Kolik lišty je vidět – Gecko podle toho posune prvky přilepené ke spodku stránky. */
+    private void updateClip() {
+        int vis = 0;
+        if (bottomBar.getVisibility() == View.VISIBLE) {
+            if (toolbar.getVisibility() == View.VISIBLE) vis += toolbar.getHeight();
+            if (findBar.getVisibility() == View.VISIBLE) vis += findBar.getHeight();
+            vis -= (int) bottomBar.getTranslationY();
+        }
+        view.setVerticalClipping(-Math.max(0, vis));
+    }
+
     private void hideBar() {
         if (barHidden) return;
         barHidden = true;
-        toolbar.animate().cancel();
-        toolbar.animate().translationY(toolbar.getHeight()).setDuration(160).withEndAction(() -> {
-            // až po animaci, ať se stránka nepřeskládává při každém pixelu
-            if (barHidden) toolbar.setVisibility(View.GONE);
-        });
+        bottomBar.animate().cancel();
+        bottomBar.animate().translationY(toolbar.getHeight()).setDuration(160)
+                .setUpdateListener(a -> updateClip()).withEndAction(this::updateClip);
     }
 
     private void showBar() {
         if (!barHidden) return;
         barHidden = false;
-        toolbar.animate().cancel();
+        bottomBar.animate().cancel();
         if (findBar.getVisibility() == View.VISIBLE || fullScreen) return;
         toolbar.setVisibility(View.VISIBLE);
-        toolbar.setTranslationY(toolbar.getHeight() > 0 ? toolbar.getHeight() : dp(56));
-        toolbar.animate().translationY(0).setDuration(160).withEndAction(null);
+        bottomBar.animate().translationY(0).setDuration(160)
+                .setUpdateListener(a -> updateClip()).withEndAction(this::updateClip);
     }
 
     /**
@@ -1197,13 +1224,13 @@ public class BrowserActivity extends Activity {
         // shora dolů (nejpoužívanější dole, blízko palce)
         if (page) sheetRow(items, R.drawable.ic_print, "Uložit jako PDF", sheet, 28);
         if (page) sheetRow(items, R.drawable.ic_search, "Najít na stránce", sheet, 5);
-        if (page) sheetRow(items, R.drawable.ic_translate, current.translated ? "Původní stránka" : "Přeložit stránku", sheet, 30);
         if (page && ubo != null) sheetRow(items, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
         if (page) sheetRow(items, R.drawable.ic_block, "Schovat prvek", sheet, 29);
         if (ubo != null) sheetRow(items, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
         sheetRow(items, R.drawable.ic_visibility_off, "Nový anonymní panel", sheet, 22);
         sheetRow(items, R.drawable.ic_history, "Historie", sheet, 4);
         if (page) sheetRow(items, R.drawable.ic_format_size, "Velikost písma", sheet, 23);
+        if (page) sheetRow(items, R.drawable.ic_translate, current.translated ? "Původní stránka" : "Přeložit stránku", sheet, 30);
         items.setPadding(0, dp(6), 0, dp(6));
         card.addView(items, new LinearLayout.LayoutParams(-1, -2));
 
@@ -1790,6 +1817,8 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ hledání na stránce
 
     private void openFind() {
+        bottomBar.animate().cancel();
+        bottomBar.setTranslationY(0);
         toolbar.setVisibility(View.GONE);
         hideSuggestions();
         findBar.setVisibility(View.VISIBLE);
@@ -1824,6 +1853,7 @@ public class BrowserActivity extends Activity {
         barHidden = true;
         showBar();
         hideKeyboard();
+        bottomBar.post(this::updateClip);
     }
 
     // ------------------------------------------------------------------ Zpět
@@ -1841,34 +1871,18 @@ public class BrowserActivity extends Activity {
             hideKeyboard();
             urlField.clearFocus();
             view.requestFocus();
-        } else if (isHome(current) && current.parent == null) {
-            // na úvodní stránce Zpět aplikaci schová (ne zpátky na předchozí web)
-            if (current.external) closeTab(current);
-            moveTaskToBack(true);
-        } else if (current.canBack && current.session != null) {
+        } else if (!isHome(current) && current.canBack && current.session != null) {
             current.session.goBack();
-        } else if (current.parent != null) {
-            closeTab(current);
         } else if (current.external) {
+            // otevřeno z jiné aplikace: zavřít a vrátit se do ní
             closeTab(current);
+            moveTaskToBack(true);
+        } else if (isHome(current) && tabs.size() == 1) {
+            // poslední panel s úvodní stránkou: aplikaci schovat
             moveTaskToBack(true);
         } else {
-            // začátek historie (i chybová / offline stránka): na úvodní stránku, ne pryč z aplikace
-            goHome(current);
-        }
-    }
-
-    /** Panel přejde na úvodní stránku (Rychlý přístup). */
-    private void goHome(Tab t) {
-        t.holdHome = false;
-        t.url = HOME;
-        t.pageHost = null;
-        if (t.session != null) t.session.loadUri(HOME);
-        if (t == current) {
-            progress.setVisibility(View.GONE);
-            updateHome();
-            showUrl();
-            updateNav();
+            // začátek historie (i chybová / offline stránka): panel zavřít
+            closeTab(current);
         }
     }
 
@@ -2250,9 +2264,11 @@ public class BrowserActivity extends Activity {
     private void setFullScreen(boolean full) {
         fullScreen = full;
         if (full) {
-            toolbar.setVisibility(View.GONE);
+            bottomBar.setVisibility(View.GONE);
             findBar.setVisibility(View.GONE);
+            updateClip();
         } else {
+            bottomBar.setVisibility(View.VISIBLE);
             barHidden = true;
             showBar();
         }
