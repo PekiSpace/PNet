@@ -1,6 +1,6 @@
 # PNet
 
-Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se drží Waterfoxu pro Android. Balíček `cz.peki.web.gecko`.
+Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se drží Waterfoxu pro Android. Balíček `cz.peki.pnet`.
 
 - adresní řádek dole, při rolování dolů se schová a nahoru se vrátí; tahem do strany po něm přepínáš panely; při psaní napovídá z historie, text bez tečky jde do vyhledávání (DuckDuckGo a další)
 - panely jako mřížka s náhledy, zvlášť normální a anonymní; tahem do strany se zavírají, podržením a přetažením se přeskupují; odkazy s `target=_blank` otevírají nový panel (Zpět ho zavře); otevřené panely se pamatují a načítají se až při zobrazení

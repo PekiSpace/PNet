@@ -1105,12 +1105,21 @@ public class BrowserActivity extends Activity {
         view.setVerticalClipping(-Math.max(0, vis));
     }
 
+    /** Místo pro lištu hned na začátku vyjetí, ať pod ní nezůstane obsah. */
+    private void clipShown() {
+        int vis = toolbar.getHeight();
+        if (findBar.getVisibility() == View.VISIBLE) vis += findBar.getHeight();
+        view.setVerticalClipping(-vis);
+    }
+
     private void hideBar() {
         if (barHidden) return;
         barHidden = true;
         bottomBar.animate().cancel();
+        // výšku pro stránku měnit jen jednou (na konci), ne v každém snímku animace –
+        // série změn viewportu rozhodí weby, které schovávají vlastní hlavičku (X)
         bottomBar.animate().translationY(toolbar.getHeight()).setDuration(160)
-                .setUpdateListener(a -> updateClip()).withEndAction(this::updateClip);
+                .setUpdateListener(null).withEndAction(this::updateClip);
     }
 
     private void showBar() {
@@ -1119,8 +1128,9 @@ public class BrowserActivity extends Activity {
         bottomBar.animate().cancel();
         if (findBar.getVisibility() == View.VISIBLE || fullScreen) return;
         toolbar.setVisibility(View.VISIBLE);
+        clipShown();
         bottomBar.animate().translationY(0).setDuration(160)
-                .setUpdateListener(a -> updateClip()).withEndAction(this::updateClip);
+                .setUpdateListener(null).withEndAction(this::updateClip);
     }
 
     /**
