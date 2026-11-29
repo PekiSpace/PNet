@@ -259,15 +259,7 @@ public class BrowserActivity extends Activity {
         toolbar.setOrientation(LinearLayout.VERTICAL);
         toolbar.setBackgroundColor(Ui.BG);
         bottomBar.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
-        toolbar.addOnLayoutChangeListener((v, l, t2, r, b, ol, ot, or, ob) -> {
-            int h = b - t2;
-            if (h > 0 && h != toolbarH) {
-                toolbarH = h;
-                view.setDynamicToolbarMaxHeight(h);
-                homeView.setPadding(0, 0, 0, h);
-            }
-            updateClip();
-        });
+        bottomBar.addOnLayoutChangeListener((v, l, t2, r, b, ol, ot, or, ob) -> bottomBar.post(this::updateClip));
         LinearLayout urlRow = new LinearLayout(this);
         urlRow.setOrientation(LinearLayout.HORIZONTAL);
         urlRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1092,9 +1084,12 @@ public class BrowserActivity extends Activity {
     }
 
     private LinearLayout bottomBar;
-    private int toolbarH;
 
-    /** Kolik lišty je vidět – Gecko podle toho posune prvky přilepené ke spodku stránky. */
+    /**
+     * Stránka končí nad viditelnou lištou. Mění se jen jednou za schování / vyjetí
+     * (lišta jezdí přes stránku), takže web dostane skutečnou výšku a přeskládá si
+     * vlastní lišty (třeba spodní menu na X) ke spodku obrazovky.
+     */
     private void updateClip() {
         int vis = 0;
         if (bottomBar.getVisibility() == View.VISIBLE) {
@@ -1102,14 +1097,21 @@ public class BrowserActivity extends Activity {
             if (findBar.getVisibility() == View.VISIBLE) vis += findBar.getHeight();
             vis -= (int) bottomBar.getTranslationY();
         }
-        view.setVerticalClipping(-Math.max(0, vis));
+        setPageBottom(Math.max(0, vis));
+    }
+
+    private void setPageBottom(int px) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) webHolder.getLayoutParams();
+        if (lp.bottomMargin == px) return;
+        lp.bottomMargin = px;
+        webHolder.setLayoutParams(lp);
     }
 
     /** Místo pro lištu hned na začátku vyjetí, ať pod ní nezůstane obsah. */
     private void clipShown() {
         int vis = toolbar.getHeight();
         if (findBar.getVisibility() == View.VISIBLE) vis += findBar.getHeight();
-        view.setVerticalClipping(-vis);
+        setPageBottom(vis);
     }
 
     private void hideBar() {
