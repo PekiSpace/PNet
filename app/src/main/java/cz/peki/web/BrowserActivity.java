@@ -90,6 +90,7 @@ public class BrowserActivity extends Activity {
         boolean playing;
         String mediaTitle, mediaArtist;
         double mediaDuration;
+        boolean fromHome;           // web otevřený z úvodní stránky – Zpět na začátku historie vede zpátky na ni
         boolean started;            // už začala načítat skutečná stránka (ne úvodní about:blank)
         String docLang;             // jazyk stránky (rozpozná Gecko)
         boolean translated;         // stránka je přeložená
@@ -935,6 +936,7 @@ public class BrowserActivity extends Activity {
     }
 
     private void load(Tab t, String url) {
+        if (isHome(t) && !isHome(url)) t.fromHome = true;
         t.url = url;
         if (t.session == null) {
             ensure(t);
@@ -1840,6 +1842,9 @@ public class BrowserActivity extends Activity {
             view.requestFocus();
         } else if (!isHome(current) && current.canBack && current.session != null) {
             current.session.goBack();
+        } else if (!isHome(current) && current.fromHome) {
+            // web otevřený z úvodní stránky: zpátky na ni
+            goHome(current);
         } else if (current.external) {
             // otevřeno z jiné aplikace: zavřít a vrátit se do ní
             closeTab(current);
@@ -1850,6 +1855,20 @@ public class BrowserActivity extends Activity {
         } else {
             // začátek historie (i chybová / offline stránka): panel zavřít
             closeTab(current);
+        }
+    }
+
+    /** Panel přejde na úvodní stránku (Rychlý přístup). */
+    private void goHome(Tab t) {
+        t.fromHome = false;
+        t.url = HOME;
+        t.pageHost = null;
+        if (t.session != null) t.session.loadUri(HOME);
+        if (t == current) {
+            progress.setVisibility(View.GONE);
+            updateHome();
+            showUrl();
+            updateNav();
         }
     }
 
