@@ -17,8 +17,7 @@ final class Gecko {
 
     /**
      * Předvolby Gecka. Cíl: prohlížeč nekomunikuje s ničím, co sám neotevřeš
-     * (telemetrie, Remote Settings, Safe Browsing, detekce portálu, DoH, GMP pluginy, push).
-     * Přednačítání je zapnuté – týká se jen webů, které otevíráš, a odkazů na nich.
+     * (telemetrie, Remote Settings, Safe Browsing, detekce portálu, DoH, přednačítání, GMP pluginy, push).
      */
     private static String config(Context c) {
         return String.join("\n",
@@ -50,16 +49,11 @@ final class Gecko {
                 "  captivedetect.canonicalURL: \"\"",
                 // DNS přes HTTPS vypnuto (jde přes systém)
                 "  network.trr.mode: 5",
-                // chytré přednačítání: Gecko se v telefonu učí, co weby načítají, a připraví si spojení
-                // a zdroje dopředu; předem zjistí adresy odkazů a otevře spojení při dotyku odkazu.
-                // Data o webech zůstávají v telefonu (smažou se s mezipamětí).
-                "  network.predictor.enabled: true",
-                "  network.predictor.enable-prefetch: true",
-                "  network.predictor.enable-hover-on-ssl: true",
-                "  network.prefetch-next: true",
-                "  network.dns.disablePrefetch: false",
-                "  network.dns.disablePrefetchFromHTTPS: false",
-                "  network.http.speculative-parallel-limit: 6",
+                // přednačítání a spekulativní spojení
+                "  network.prefetch-next: false",
+                "  network.dns.disablePrefetch: true",
+                "  network.predictor.enabled: false",
+                "  network.http.speculative-parallel-limit: 0",
                 "  browser.places.speculativeConnect.enabled: false",
                 // aktualizace rozšíření a doplňků z AMO
                 "  extensions.update.enabled: false",

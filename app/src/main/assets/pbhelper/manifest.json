@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "PNet",
-  "version": "1.8",
+  "version": "1.9",
   "description": "Vestavěný pomocník PNetu: obraz v obraze, schovávání prvků, ikony webů, reklamy na X.",
   "browser_specific_settings": {
     "gecko": {

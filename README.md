@@ -28,7 +28,7 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 - menu jako panel zdola (seznam funkcí, řádek webu, rozšíření, dlaždice); ikony Material Symbols (Apache 2.0)
 - lze nastavit jako výchozí prohlížeč
 
-Soukromí: předvolby Gecka (`Gecko.java`) vypínají telemetrii, Safe Browsing, detekci portálu, DNS přes HTTPS a aktualizace z Mozilly; chytré přednačítání (učení v telefonu, předem zjištěné adresy a spojení u odkazů) je zapnuté kvůli rychlosti; Remote Settings Mozilly zůstávají jen kvůli jazykovým modelům pro překlad; rozšíření se samy neaktualizují. Cookies třetích stran jsou blokované (nebo oddělené pro každý web). Kamera, mikrofon a poloha jen po dotazu. Historie je jen v telefonu.
+Soukromí: předvolby Gecka (`Gecko.java`) vypínají telemetrii, Safe Browsing, detekci portálu, DNS přes HTTPS, přednačítání a aktualizace z Mozilly; Remote Settings Mozilly zůstávají jen kvůli jazykovým modelům pro překlad; rozšíření se samy neaktualizují. Cookies třetích stran jsou blokované (nebo oddělené pro každý web). Kamera, mikrofon a poloha jen po dotazu. Historie je jen v telefonu.
 
 APK se sestaví jen na pokyn – commit s `[release]` ve zprávě, nebo ruční spuštění workflow – a objeví se v Releases. GeckoView má přes 60 MB, APK je jen pro arm64.
 
