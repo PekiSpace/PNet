@@ -32,7 +32,7 @@ public class ExtensionsActivity extends Activity {
         controller = Gecko.runtime(this).getWebExtensionController();
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);
+        root.setBackgroundColor(Ui.RAL7015);
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -67,7 +67,7 @@ public class ExtensionsActivity extends Activity {
             TextView add = Ui.text(this, "+  Načíst rozšíření ze souboru (.xpi)", 15, Ui.TEXT);
             add.setGravity(Gravity.CENTER);
             add.setPadding(dp(16), dp(14), dp(16), dp(14));
-            add.setBackground(Ui.round(Ui.ACCENT, dp(22)));
+            add.setBackground(Ui.framed(this, Ui.RAL7021, dp(22)));
             add.setOnClickListener(v -> pick());
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
             alp.topMargin = dp(8);
@@ -76,7 +76,7 @@ public class ExtensionsActivity extends Activity {
             TextView amo = Ui.text(this, "Doplňky pro Firefox (addons.mozilla.org)", 15, Ui.TEXT);
             amo.setGravity(Gravity.CENTER);
             amo.setPadding(dp(16), dp(14), dp(16), dp(14));
-            amo.setBackground(Ui.round(Ui.CARD, dp(22)));
+            amo.setBackground(Ui.framed(this, Ui.RAL7021, dp(22)));
             amo.setOnClickListener(v -> {
                 // „Přidat do Firefoxu“ na webu rovnou nainstaluje
                 startActivity(new Intent(this, BrowserActivity.class)
@@ -103,7 +103,7 @@ public class ExtensionsActivity extends Activity {
                 TextView upd = Ui.text(this, "Zkontrolovat aktualizace", 15, Ui.TEXT);
                 upd.setGravity(Gravity.CENTER);
                 upd.setPadding(dp(16), dp(14), dp(16), dp(14));
-                upd.setBackground(Ui.round(Ui.CARD, dp(22)));
+                upd.setBackground(Ui.framed(this, Ui.RAL7021, dp(22)));
                 upd.setOnClickListener(v -> checkUpdates(user, upd));
                 LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(-1, -2);
                 ulp.topMargin = dp(16);
@@ -125,10 +125,10 @@ public class ExtensionsActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(12), dp(8), dp(12));
-        row.setBackground(Ui.round(Ui.CARD, dp(16)));
+        row.setBackground(Ui.framed(this, Ui.RAL7021, dp(16)));
         ImageView icon = new ImageView(this);
         icon.setImageResource(R.drawable.ic_extension);
-        icon.setColorFilter(Ui.ACCENT_LIGHT);
+        icon.setColorFilter(Ui.TEXT);
         row.addView(icon, new LinearLayout.LayoutParams(dp(28), dp(28)));
         if (e.metaData.icon != null) {
             e.metaData.icon.getBitmap(dp(56)).accept(b -> {

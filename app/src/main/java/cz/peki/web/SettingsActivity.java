@@ -60,7 +60,7 @@ public class SettingsActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(8), dp(16), dp(32));
         scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
+        scroll.setBackgroundColor(Ui.RAL7015);
         scroll.addView(root);
         setContentView(scroll);
         Ui.edgeToEdge(this, scroll);
@@ -153,7 +153,7 @@ public class SettingsActivity extends Activity {
     private LinearLayout sectionList() {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setBackground(rounded(Ui.CARD, 20));
+        list.setBackground(framed(Ui.RAL7021, 20));
         list.setPadding(dp(4), dp(4), dp(4), dp(4));
         list.setLayoutParams(params(16));
         root.addView(list);
@@ -163,7 +163,7 @@ public class SettingsActivity extends Activity {
     private void addRow(LinearLayout list, String title, String subtitle, Runnable onClick) {
         if (list.getChildCount() > 0) {
             View div = new View(this);
-            div.setBackgroundColor(Ui.CARD_HI);
+            div.setBackgroundColor(Ui.FRAME_DIM);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
             lp.setMarginStart(dp(16));
             lp.setMarginEnd(dp(16));
@@ -173,7 +173,7 @@ public class SettingsActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(14), dp(14), dp(14));
-        row.setBackground(rounded(Ui.CARD, 16));
+        row.setBackground(rounded(Ui.RAL7021, 16));
         row.setClickable(true);
         row.setOnClickListener(v -> onClick.run());
         LinearLayout texts = new LinearLayout(this);
@@ -183,7 +183,7 @@ public class SettingsActivity extends Activity {
         texts.addView(t);
         texts.addView(Ui.text(this, subtitle, 13, Ui.TEXT_DIM));
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(Ui.text(this, "›", 24, Ui.ACCENT_LIGHT));
+        row.addView(Ui.text(this, "›", 24, Ui.TEXT));
         list.addView(row);
     }
 
@@ -229,9 +229,9 @@ public class SettingsActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setLayoutParams(params(12));
-        TextView back = Ui.text(this, "‹", 30, Ui.ACCENT_LIGHT);
+        TextView back = Ui.text(this, "‹", 30, Ui.TEXT);
         back.setGravity(Gravity.CENTER);
-        back.setBackground(rounded(Ui.CARD_HI, 22));
+        back.setBackground(framed(Ui.RAL7021, 22));
         back.setClickable(true);
         back.setOnClickListener(v -> showMain());
         row.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -466,14 +466,18 @@ public class SettingsActivity extends Activity {
         return Ui.round(color, dp(radiusDp));
     }
 
+    private GradientDrawable framed(int color, int radiusDp) {
+        return Ui.framed(this, color, dp(radiusDp));
+    }
+
     /** Karta s nadpisem; vrací obsah karty. */
     private LinearLayout card(String title) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(rounded(Ui.CARD, 20));
+        c.setBackground(framed(Ui.RAL7021, 20));
         c.setPadding(dp(16), dp(14), dp(16), dp(16));
         c.setLayoutParams(params(16));
-        TextView t = Ui.text(this, title, 17, Ui.ACCENT_LIGHT);
+        TextView t = Ui.text(this, title, 17, Ui.TEXT);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         c.addView(t);
         root.addView(c);
@@ -495,7 +499,8 @@ public class SettingsActivity extends Activity {
     private TextView button(LinearLayout parent, String text, boolean primary, Runnable onClick) {
         TextView b = Ui.text(this, text, 15, Ui.TEXT);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(rounded(primary ? Ui.ACCENT : Ui.CARD_HI, 14));
+        b.setBackground(framed(Ui.RAL7015, 14));
+        if (primary) b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setPadding(dp(16), dp(13), dp(16), dp(13));
         b.setClickable(true);
         b.setLayoutParams(params(8));
@@ -512,7 +517,7 @@ public class SettingsActivity extends Activity {
         sw.setTextColor(Ui.TEXT);
         sw.setChecked(checked);
         sw.setThumbTintList(new ColorStateList(states, new int[]{Ui.TEXT, Ui.SWITCH_OFF_THUMB}));
-        sw.setTrackTintList(new ColorStateList(states, new int[]{Ui.ACCENT, Ui.SWITCH_OFF_TRACK}));
+        sw.setTrackTintList(new ColorStateList(states, new int[]{0xFF9EA3A8, Ui.SWITCH_OFF_TRACK}));
         sw.setLayoutParams(params(8));
         sw.setPadding(0, dp(6), 0, dp(6));
         sw.setOnCheckedChangeListener((b, v) -> onChange.set(v));
@@ -532,7 +537,7 @@ public class SettingsActivity extends Activity {
         Runnable paint = () -> {
             for (TextView v : views) {
                 boolean on = v.getTag().equals(selected[0]);
-                v.setBackground(rounded(on ? Ui.ACCENT : Ui.CARD_HI, 18));
+                v.setBackground(on ? framed(Ui.RAL7015, 18) : rounded(0xFF3A3E41, 18));
             }
         };
         for (String[] o : options) {
@@ -569,8 +574,8 @@ public class SettingsActivity extends Activity {
         SeekBar bar = new SeekBar(this);
         bar.setMax(steps);
         bar.setProgress(Math.max(0, Math.min(steps, (value - from) / step)));
-        bar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
-        bar.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT_LIGHT));
+        bar.setProgressTintList(ColorStateList.valueOf(Ui.TEXT));
+        bar.setThumbTintList(ColorStateList.valueOf(Ui.TEXT));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {

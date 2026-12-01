@@ -25,6 +25,11 @@ final class Ui {
     static final int WARN = 0xFFFF8A65;
     static final int SWITCH_OFF_THUMB = 0xFFB8BAC2;
     static final int SWITCH_OFF_TRACK = 0xFF3A3D45;
+    // šedé odstíny RAL (lišta, nastavení) a tenký bílý rámeček
+    static final int RAL7021 = 0xFF2E3234;     // černošedá
+    static final int RAL7015 = 0xFF4D5258;     // břidlicově šedá
+    static final int FRAME = 0xE6FFFFFF;
+    static final int FRAME_DIM = 0x40FFFFFF;
 
     private Ui() {
     }
@@ -52,6 +57,13 @@ final class Ui {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
         d.setCornerRadius(radiusPx);
+        return d;
+    }
+
+    /** Plocha s tenkým bílým rámečkem. */
+    static GradientDrawable framed(Context c, int color, float radiusPx) {
+        GradientDrawable d = round(color, radiusPx);
+        d.setStroke(Math.max(1, dp(c, 1)), FRAME);
         return d;
     }
 

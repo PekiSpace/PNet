@@ -251,12 +251,19 @@ public class BrowserActivity extends Activity {
         toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.VERTICAL);
         toolbar.setBackgroundColor(Ui.BG);
+        toolbar.setPadding(dp(8), dp(6), dp(8), dp(8));
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
+        // adresní řádek a nástroje jako jeden celek (RAL 7021, tenký bílý rámeček)
+        LinearLayout unit = new LinearLayout(this);
+        unit.setOrientation(LinearLayout.VERTICAL);
+        unit.setBackground(Ui.framed(this, Ui.RAL7021, dp(26)));
+        unit.setPadding(dp(6), dp(6), dp(6), dp(2));
+        toolbar.addView(unit, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout urlRow = new LinearLayout(this);
         urlRow.setOrientation(LinearLayout.HORIZONTAL);
         urlRow.setGravity(Gravity.CENTER_VERTICAL);
-        urlRow.setPadding(dp(8), dp(6), dp(14), dp(2));
-        toolbar.addView(urlRow, new LinearLayout.LayoutParams(-1, -2));
+        urlRow.setPadding(0, 0, dp(6), 0);
+        unit.addView(urlRow, new LinearLayout.LayoutParams(-1, -2));
 
         urlField = new EditText(this);
         urlField.setSingleLine(true);
@@ -315,7 +322,7 @@ public class BrowserActivity extends Activity {
         // panel nástrojů: zpět, vpřed, obnovit, zavřít panel, nový panel
         LinearLayout tools = new LinearLayout(this);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setPadding(dp(8), 0, dp(8), dp(6));
+        tools.setPadding(dp(4), dp(2), dp(4), 0);
         navBack = toolIcon(tools, R.drawable.ic_arrow_back, v -> handleBack());
         navForward = toolIcon(tools, R.drawable.ic_arrow_forward, v -> {
             if (current.session != null && current.canForward) current.session.goForward();
@@ -338,7 +345,7 @@ public class BrowserActivity extends Activity {
             focusUrl();
             return true;
         });
-        toolbar.addView(tools, new LinearLayout.LayoutParams(-1, dp(40)));
+        unit.addView(tools, new LinearLayout.LayoutParams(-1, dp(50)));
 
         // --- hledání na stránce (místo spodní lišty)
         findBar = new LinearLayout(this);
@@ -389,8 +396,8 @@ public class BrowserActivity extends Activity {
 
     /** Pozadí adresního řádku: zaoblené s tenkým rámečkem (fialové v anonymním panelu). */
     private GradientDrawable barBg(boolean priv) {
-        GradientDrawable d = Ui.round(priv ? 0xFF2A1F45 : Ui.CARD, dp(20));
-        d.setStroke(Math.max(1, dp(1)), priv ? 0xFF6B3FD1 : 0xFF3A3D44);
+        GradientDrawable d = Ui.round(priv ? 0xFF2A1F45 : 0xFF24272A, dp(20));
+        d.setStroke(Math.max(1, dp(1)), priv ? 0xFF6B3FD1 : Ui.FRAME_DIM);
         return d;
     }
 
@@ -406,7 +413,7 @@ public class BrowserActivity extends Activity {
     private ImageView toolIcon(LinearLayout row, int res, View.OnClickListener click) {
         ImageView iv = icon(res, Ui.TEXT);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        iv.setPadding(0, dp(9), 0, dp(9));
+        iv.setPadding(0, dp(12), 0, dp(12));
         iv.setOnClickListener(click);
         row.addView(iv, new LinearLayout.LayoutParams(0, -1, 1f));
         return iv;

@@ -1,48 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Popředí ikony PNet (styl Y2K): chromované nafouklé „P“ s tmavým obrysem, leskem a velkou jiskrou. -->
+<!-- PNet: bílé „P“ a tenká oběžná dráha (síť) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- stín -->
-    <path
-        android:fillColor="#40140A4A"
-        android:fillType="evenOdd"
-        android:pathData="M41,34h18a16,16 0,0 1,0 32h-6v12a3,3 0,0 1,-3 3h-9a3,3 0,0 1,-3 -3v-41a3,3 0,0 1,3 -3zM53,45v10h5a5,5 0,0 0,0 -10z" />
-    <!-- chromované P -->
-    <path
-        android:fillType="evenOdd"
-        android:strokeColor="#FF140A4A"
-        android:strokeWidth="2.2"
-        android:strokeLineJoin="round"
-        android:pathData="M39,31h18a16,16 0,0 1,0 32h-6v12a3,3 0,0 1,-3 3h-9a3,3 0,0 1,-3 -3v-41a3,3 0,0 1,3 -3zM51,42v10h5a5,5 0,0 0,0 -10z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="54" android:startY="31"
-                android:endX="54" android:endY="78">
-                <item android:offset="0" android:color="#FFFFFFFF" />
-                <item android:offset="0.42" android:color="#FFD7DEF2" />
-                <item android:offset="0.5" android:color="#FF7F8CB8" />
-                <item android:offset="0.62" android:color="#FFC9D2EE" />
-                <item android:offset="1" android:color="#FFF4F7FF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- lesk -->
-    <path
-        android:fillColor="#B3FFFFFF"
-        android:pathData="M40,35h3v26a1.5,1.5 0,0 1,-3 0z" />
-    <path
-        android:fillColor="#80FFFFFF"
-        android:pathData="M53,35h4a12,12 0,0 1,10.5 6.2a1.2,1.2 0,0 1,-2.1 1.2a9.6,9.6 0,0 0,-8.4 -5h-4a1.2,1.2 0,0 1,0 -2.4z" />
-    <!-- jiskra -->
+    <!-- oběžná dráha za písmenem -->
+    <group android:pivotX="54" android:pivotY="54" android:rotation="-28">
+        <path
+            android:pathData="M24,54a30,12 0,1 0,60 0a30,12 0,1 0,-60 0z"
+            android:strokeColor="#B3FFFFFF"
+            android:strokeWidth="1.6"
+            android:fillColor="#00000000" />
+    </group>
+    <!-- P -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:strokeColor="#FF140A4A"
-        android:strokeWidth="1.2"
-        android:strokeLineJoin="round"
-        android:pathData="M75,22q1.2,7.8 9,9q-7.8,1.2 -9,9q-1.2,-7.8 -9,-9q7.8,-1.2 9,-9z" />
+        android:fillType="evenOdd"
+        android:pathData="M42,33h14a14,14 0,0 1,0 28h-6v11a2,2 0,0 1,-2 2h-6a2,2 0,0 1,-2 -2v-37a2,2 0,0 1,2 -2zM50,41.5v11h5.5a5.5,5.5 0,0 0,0 -11z" />
+    <!-- uzel na dráze -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M77.6,42.2m-2.6,0a2.6,2.6 0,1 1,5.2 0a2.6,2.6 0,1 1,-5.2 0" />
 </vector>
