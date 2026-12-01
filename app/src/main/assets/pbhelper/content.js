@@ -176,22 +176,24 @@
 
   // ------------------------------------------------------------------ X: sponzorované příspěvky
 
-  // Pojistka, kdyby reklama prošla odpověďmi API: příspěvek bez času, zato s nápisem „Reklama“ / „Ad“.
+  // Pojistka, kdyby reklama prošla odpověďmi API: příspěvek se štítkem „Reklama(y)“ / „Ad“ v hlavičce.
   // Schová se obsah buňky (ne buňka) – X pak sám přepočítá výšky a nezůstane prázdné místo.
   if (/(^|\.)(x|twitter)\.com$/.test(location.hostname)) {
     // štítek X občas mění (Reklama, Reklamy, Ad …)
     const LABEL = /^(ads?|promoted|sponsored|reklam[ay]?|sponzorováno|propagováno)$/i;
     const scan = (root) => {
-      for (const art of root.querySelectorAll('article[data-testid="tweet"]:not([data-pb-seen])')) {
+      for (const art of root.querySelectorAll('article:not([data-pb-seen])')) {
+        // hlavička se jménem ještě není – příspěvek se zkontroluje při další změně
+        if (!art.querySelector('[data-testid="User-Name"]')) continue;
+        art.setAttribute("data-pb-seen", "1");
         const cell = art.closest('[data-testid="cellInnerDiv"]');
         let ad = !!(cell || art).querySelector('[data-testid="placementTracking"]');
-        if (!ad && art.querySelector("time")) { art.setAttribute("data-pb-seen", "1"); continue; }
-        if (!ad) for (const sp of art.querySelectorAll("span")) {
-          if (sp.childElementCount === 0 && LABEL.test(sp.textContent.trim())) { ad = true; break; }
+        // štítek reklamy hledá v listových prvcích mimo text příspěvku (čas tam být může i nemusí)
+        if (!ad) for (const el of art.querySelectorAll("span, div")) {
+          if (el.childElementCount !== 0 || el.closest('[data-testid="tweetText"]')) continue;
+          if (LABEL.test(el.textContent.trim())) { ad = true; break; }
         }
-        // ještě nedokreslený příspěvek (bez času i štítku) se zkontroluje při další změně
         if (!ad) continue;
-        art.setAttribute("data-pb-seen", "1");
         const inner = cell && cell.firstElementChild ? cell.firstElementChild : art;
         inner.style.setProperty("display", "none", "important");
       }
