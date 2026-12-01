@@ -33,7 +33,7 @@ public class HistoryActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);
+        root.setBackgroundColor(Ui.RAL7015);
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -60,7 +60,7 @@ public class HistoryActivity extends Activity {
         search.setHintTextColor(Ui.TEXT_DIM);
         search.setHint("Hledat v historii");
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        search.setBackground(Ui.round(Ui.CARD, dp(20)));
+        search.setBackground(Ui.edged(HistoryActivity.this, Ui.RAL7021, dp(20)));
         search.setPadding(dp(16), dp(10), dp(16), dp(10));
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -106,10 +106,10 @@ public class HistoryActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(14), dp(8), dp(14), dp(8));
-            row.setBackground(Ui.round(Ui.CARD, dp(12)));
+            row.setBackground(Ui.edged(HistoryActivity.this, Ui.RAL7021, dp(12)));
             String title = e.title == null || e.title.isEmpty() ? BrowserActivity.displayUrl(e.url) : e.title;
             row.addView(Ui.line(this, title, 15, Ui.TEXT));
-            row.addView(Ui.line(this, BrowserActivity.displayUrl(e.url), 12, Ui.ACCENT_LIGHT));
+            row.addView(Ui.line(this, BrowserActivity.displayUrl(e.url), 12, Ui.TEXT_DIM));
             row.setOnClickListener(v -> open(e.url, false));
             row.setOnLongClickListener(v -> {
                 PopupMenu pm = new PopupMenu(this, v);

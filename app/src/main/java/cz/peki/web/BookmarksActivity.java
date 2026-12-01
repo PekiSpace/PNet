@@ -43,12 +43,12 @@ public class BookmarksActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);
+        root.setBackgroundColor(Ui.RAL7015);
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(8), dp(8), dp(4), dp(8));
-        back = iconButton(R.drawable.ic_arrow_back, Ui.ACCENT_LIGHT);
+        back = iconButton(R.drawable.ic_arrow_back, Ui.TEXT);
         back.setOnClickListener(v -> up());
         head.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
         title = Ui.line(this, "Oblíbené", 24, Ui.TEXT);
@@ -125,7 +125,7 @@ public class BookmarksActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(14), dp(12), dp(10), dp(12));
-            row.setBackground(Ui.round(Ui.CARD, dp(16)));
+            row.setBackground(Ui.edged(BookmarksActivity.this, Ui.RAL7021, dp(16)));
             ImageView icon = new ImageView(this);
             Bitmap bmp = it.isFolder() ? null : db.icon(Uri.parse(it.url).getHost());
             if (bmp != null) {
@@ -133,14 +133,14 @@ public class BookmarksActivity extends Activity {
             } else {
                 icon.setImageResource(db.isQuickAccess(it.id) ? R.drawable.ic_star_fill
                         : it.isFolder() ? R.drawable.ic_folder : R.drawable.ic_public);
-                icon.setColorFilter(Ui.ACCENT_LIGHT);
+                icon.setColorFilter(Ui.TEXT);
             }
             row.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
             texts.setPadding(dp(14), 0, dp(4), 0);
             texts.addView(Ui.line(this, it.title, 15, Ui.TEXT));
-            if (!it.isFolder()) texts.addView(Ui.line(this, BrowserActivity.displayUrl(it.url), 12, Ui.ACCENT_LIGHT));
+            if (!it.isFolder()) texts.addView(Ui.line(this, BrowserActivity.displayUrl(it.url), 12, Ui.TEXT_DIM));
             row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
             row.setOnClickListener(v -> {
                 if (it.isFolder()) {

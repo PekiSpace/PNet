@@ -78,7 +78,7 @@ public class DownloadsActivity extends Activity {
         dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);
+        root.setBackgroundColor(Ui.RAL7015);
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -86,7 +86,7 @@ public class DownloadsActivity extends Activity {
         TextView title = Ui.text(this, "Stahování", 26, Ui.TEXT);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView folder = Ui.text(this, "Složka", 14, Ui.ACCENT_LIGHT);
+        TextView folder = Ui.text(this, "Složka", 14, Ui.TEXT);
         folder.setPadding(dp(12), dp(10), dp(12), dp(10));
         folder.setOnClickListener(v -> {
             try {
@@ -172,10 +172,10 @@ public class DownloadsActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(14), dp(12), dp(8), dp(12));
-            row.setBackground(Ui.round(Ui.CARD, dp(16)));
+            row.setBackground(Ui.edged(DownloadsActivity.this, Ui.RAL7021, dp(16)));
             ImageView icon = new ImageView(this);
             icon.setImageResource(it.title != null && it.title.toLowerCase().endsWith(".mp4") ? R.drawable.ic_movie : R.drawable.ic_download);
-            icon.setColorFilter(Ui.ACCENT_LIGHT);
+            icon.setColorFilter(Ui.TEXT);
             row.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
 
             LinearLayout texts = new LinearLayout(this);
@@ -206,7 +206,7 @@ public class DownloadsActivity extends Activity {
                 pb.setIndeterminate(it.total <= 0);
                 pb.setMax(1000);
                 if (it.total > 0) pb.setProgress((int) (it.done * 1000 / it.total));
-                pb.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+                pb.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.TEXT));
                 texts.addView(pb, new LinearLayout.LayoutParams(-1, dp(6)));
             }
             row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));

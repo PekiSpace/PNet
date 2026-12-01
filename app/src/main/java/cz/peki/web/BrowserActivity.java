@@ -228,13 +228,13 @@ public class BrowserActivity extends Activity {
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
-        progress.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+        progress.setProgressTintList(ColorStateList.valueOf(Ui.TEXT));
         progress.setProgressBackgroundTintList(ColorStateList.valueOf(0x00000000));
         progress.setVisibility(View.GONE);
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM);
         webHolder.addView(progress, plp);
         homeView = new ScrollView(this);
-        homeView.setBackgroundColor(Ui.BG);
+        homeView.setBackgroundColor(Ui.RAL7015);
         homeView.setFillViewport(true);
         homeView.setVisibility(View.GONE);
         webHolder.addView(homeView, webHolder.indexOfChild(progress), new FrameLayout.LayoutParams(-1, -1));
@@ -242,7 +242,7 @@ public class BrowserActivity extends Activity {
         // návrhy z historie při psaní adresy
         suggestBox = new LinearLayout(this);
         suggestBox.setOrientation(LinearLayout.VERTICAL);
-        suggestBox.setBackgroundColor(Ui.CARD);
+        suggestBox.setBackgroundColor(Ui.RAL7021);
         suggestBox.setVisibility(View.GONE);
         root.addView(suggestBox, new LinearLayout.LayoutParams(-1, -2));
 
@@ -253,10 +253,10 @@ public class BrowserActivity extends Activity {
         toolbar.setBackgroundColor(Ui.BG);
         toolbar.setPadding(dp(8), dp(6), dp(8), dp(8));
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
-        // adresní řádek a nástroje jako jeden celek (RAL 7021, tenký bílý rámeček)
+        // adresní řádek a nástroje jako jeden celek (RAL 7021, jemný tmavší okraj)
         LinearLayout unit = new LinearLayout(this);
         unit.setOrientation(LinearLayout.VERTICAL);
-        unit.setBackground(Ui.framed(this, Ui.RAL7021, dp(26)));
+        unit.setBackground(Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(26)));
         unit.setPadding(dp(6), dp(6), dp(6), dp(2));
         toolbar.addView(unit, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout urlRow = new LinearLayout(this);
@@ -385,7 +385,7 @@ public class BrowserActivity extends Activity {
 
         // --- přehled panelů
         tabsOverlay = new FrameLayout(this);
-        tabsOverlay.setBackgroundColor(Ui.BG);
+        tabsOverlay.setBackgroundColor(Ui.RAL7015);
         tabsOverlay.setVisibility(View.GONE);
         tabsOverlay.setClickable(true);
         frame.addView(tabsOverlay, new FrameLayout.LayoutParams(-1, -1));
@@ -428,7 +428,7 @@ public class BrowserActivity extends Activity {
         boolean page = !isHome(current);
         boolean fav = page && Bookmarks.get(this).byUrl(current.url()) != null;
         navStar.setImageResource(fav ? R.drawable.ic_star_fill : R.drawable.ic_star);
-        navStar.setColorFilter(fav ? Ui.ACCENT_LIGHT : Ui.TEXT);
+        navStar.setColorFilter(Ui.TEXT);
         navStar.setAlpha(page ? 1f : 0.3f);
     }
 
@@ -729,8 +729,8 @@ public class BrowserActivity extends Activity {
         fill[0] = () -> {
             grid.removeAllViews();
             setSecure(priv[0] || (current != null && current.priv));
-            tabN.setBackground(Ui.round(priv[0] ? Ui.CARD_HI : Ui.ACCENT, dp(18)));
-            tabA.setBackground(Ui.round(priv[0] ? PRIV : Ui.CARD_HI, dp(18)));
+            tabN.setBackground(priv[0] ? Ui.round(Ui.TILE, dp(18)) : Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(18)));
+            tabA.setBackground(Ui.round(priv[0] ? PRIV : Ui.TILE, dp(18)));
             LinearLayout row = null;
             int shown = 0;
             for (Tab t : tabs) {
@@ -773,7 +773,7 @@ public class BrowserActivity extends Activity {
         TextView add = Ui.text(this, "+  Nový panel", 16, Ui.TEXT);
         add.setGravity(Gravity.CENTER);
         add.setPadding(0, dp(14), 0, dp(14));
-        add.setBackground(Ui.round(Ui.ACCENT, dp(24)));
+        add.setBackground(Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(24)));
         add.setOnClickListener(v -> {
             switchTo(newTab(HOME, priv[0]));
             tabsOverlay.setVisibility(View.GONE);
@@ -797,8 +797,8 @@ public class BrowserActivity extends Activity {
     private View tabCard(Tab t, Runnable refresh) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = Ui.round(Ui.CARD, dp(16));
-        if (t == current) bg.setStroke(dp(2), t.priv ? PRIV : Ui.ACCENT);
+        GradientDrawable bg = Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(16));
+        if (t == current) bg.setStroke(dp(2), t.priv ? PRIV : Ui.TEXT);
         card.setBackground(bg);
         card.setClipToOutline(true);
         card.setPadding(dp(2), dp(2), dp(2), dp(2));
@@ -826,7 +826,7 @@ public class BrowserActivity extends Activity {
         card.addView(top);
 
         FrameLayout shot = new FrameLayout(this);
-        shot.setBackground(Ui.round(t.priv ? 0xFF1C1530 : 0xFF1A1C21, dp(12)));
+        shot.setBackground(Ui.round(t.priv ? 0xFF1C1530 : 0xFF25282A, dp(12)));
         shot.setClipToOutline(true);
         if (t.thumb != null && !isHome(t)) {
             ImageView iv = new ImageView(this);
@@ -836,7 +836,7 @@ public class BrowserActivity extends Activity {
         } else {
             ImageView iv = new ImageView(this);
             iv.setImageResource(isHome(t) ? R.drawable.ic_add : R.drawable.ic_public);
-            iv.setColorFilter(t.priv ? 0xFFB79CFF : Ui.ACCENT_LIGHT);
+            iv.setColorFilter(t.priv ? 0xFFB79CFF : Ui.TEXT);
             shot.addView(iv, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
         }
         card.addView(shot, new LinearLayout.LayoutParams(-1, dp(190)));
@@ -1027,7 +1027,7 @@ public class BrowserActivity extends Activity {
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(20), dp(8), dp(20), dp(8));
             row.addView(Ui.line(this, e.title == null || e.title.isEmpty() ? displayUrl(e.url) : e.title, 15, Ui.TEXT));
-            row.addView(Ui.line(this, displayUrl(e.url), 12, Ui.ACCENT_LIGHT));
+            row.addView(Ui.line(this, displayUrl(e.url), 12, Ui.TEXT_DIM));
             row.setOnClickListener(v -> go(e.url));
             suggestBox.addView(row);
         }
@@ -1187,11 +1187,12 @@ public class BrowserActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(14), dp(8), dp(14), dp(10));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF0B0C0F);
+        bg.setColor(Ui.RAL7015);
+        bg.setStroke(Math.max(1, dp(1)), Ui.EDGE);
         bg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
         root.setBackground(bg);
         View handle = new View(this);
-        handle.setBackground(Ui.round(0xFF5A5D66, dp(3)));
+        handle.setBackground(Ui.round(0x80FFFFFF, dp(3)));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(40), dp(5));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         hlp.bottomMargin = dp(12);
@@ -1235,7 +1236,7 @@ public class BrowserActivity extends Activity {
                 if (shield != null) head.addView(shield, new LinearLayout.LayoutParams(dp(48), dp(44)));
             }
             boolean fav = Bookmarks.get(this).byUrl(current.url()) != null;
-            ImageView star = icon(fav ? R.drawable.ic_star_fill : R.drawable.ic_star, fav ? Ui.ACCENT_LIGHT : Ui.TEXT);
+            ImageView star = icon(fav ? R.drawable.ic_star_fill : R.drawable.ic_star, Ui.TEXT);
             star.setOnClickListener(v -> {
                 sheet.dismiss();
                 onMenu(21);
@@ -1299,7 +1300,7 @@ public class BrowserActivity extends Activity {
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         iv.setImageResource(R.drawable.ic_extension);
-        iv.setColorFilter(Ui.ACCENT_LIGHT);
+        iv.setColorFilter(Ui.TEXT);
         b.addView(iv, new FrameLayout.LayoutParams(dp(compact ? 24 : 28), dp(compact ? 24 : 28), Gravity.CENTER));
         if (a.icon != null) {
             a.icon.getBitmap(dp(48)).accept(bmp -> {
@@ -1333,7 +1334,7 @@ public class BrowserActivity extends Activity {
     private LinearLayout sheetCard(LinearLayout root) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Ui.round(0xFF15171B, dp(24)));
+        c.setBackground(Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(24)));
         c.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(12);
@@ -1343,7 +1344,7 @@ public class BrowserActivity extends Activity {
 
     private void sheetDivider(LinearLayout parent) {
         View d = new View(this);
-        d.setBackgroundColor(0xFF2A2D33);
+        d.setBackgroundColor(Ui.EDGE);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
         lp.leftMargin = dp(16);
         lp.rightMargin = dp(16);
@@ -1355,11 +1356,11 @@ public class BrowserActivity extends Activity {
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, dp(14), 0, dp(12));
-        t.setBackground(Ui.round(0xFF1E2026, dp(20)));
+        t.setBackground(Ui.edged(BrowserActivity.this, Ui.TILE, dp(20)));
         t.setClickable(true);
         ImageView iv = new ImageView(this);
         iv.setImageResource(icon);
-        iv.setColorFilter(Ui.ACCENT_LIGHT);
+        iv.setColorFilter(Ui.TEXT);
         t.addView(iv, new LinearLayout.LayoutParams(dp(28), dp(28)));
         TextView tv = Ui.line(this, label, 13, Ui.TEXT);
         tv.setGravity(Gravity.CENTER);
@@ -1565,7 +1566,7 @@ public class BrowserActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(4), dp(28), dp(4), dp(8));
-        row.addView(Ui.text(this, title, 15, Ui.ACCENT_LIGHT), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(Ui.text(this, title, 15, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1f));
         if (more != null) {
             TextView all = Ui.text(this, "Vše ›", 14, Ui.TEXT_DIM);
             all.setOnClickListener(more);
@@ -1596,7 +1597,7 @@ public class BrowserActivity extends Activity {
         t.setPadding(dp(4), dp(8), dp(4), dp(8));
         t.setClickable(true);
         FrameLayout circle = new FrameLayout(this);
-        circle.setBackground(Ui.round(0xFF1E2026, dp(18)));
+        circle.setBackground(Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(18)));
         String host = Uri.parse(url).getHost();
         Bitmap ic = Bookmarks.get(this).icon(host);
         if (ic != null) {
@@ -1605,7 +1606,7 @@ public class BrowserActivity extends Activity {
             circle.addView(iv, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
         } else {
             String base = host == null ? "?" : (host.startsWith("www.") ? host.substring(4) : host);
-            TextView letter = Ui.text(this, base.isEmpty() ? "?" : base.substring(0, 1).toUpperCase(), 22, Ui.ACCENT_LIGHT);
+            TextView letter = Ui.text(this, base.isEmpty() ? "?" : base.substring(0, 1).toUpperCase(), 22, Ui.TEXT);
             letter.setGravity(Gravity.CENTER);
             circle.addView(letter, new FrameLayout.LayoutParams(-1, -1));
         }
@@ -1637,7 +1638,7 @@ public class BrowserActivity extends Activity {
                     case android.view.DragEvent.ACTION_DRAG_STARTED:
                         return src instanceof Long;
                     case android.view.DragEvent.ACTION_DRAG_ENTERED:
-                        v.setBackground(Ui.round(0xFF1E2026, dp(14)));
+                        v.setBackground(Ui.round(Ui.RAL7021, dp(14)));
                         return true;
                     case android.view.DragEvent.ACTION_DRAG_EXITED:
                         v.setBackground(null);
@@ -1897,7 +1898,7 @@ public class BrowserActivity extends Activity {
         int size = 288;
         Bitmap icon = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         android.graphics.Canvas c = new android.graphics.Canvas(icon);
-        c.drawColor(Ui.BG);
+        c.drawColor(Ui.RAL7021);
         Bitmap fav = Bookmarks.get(this).icon(host);
         if (fav != null) {
             int s = 120;
@@ -1905,7 +1906,7 @@ public class BrowserActivity extends Activity {
                     new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
         } else {
             android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            p.setColor(Ui.ACCENT_LIGHT);
+            p.setColor(Ui.TEXT);
             p.setTextSize(110);
             p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             p.setTextAlign(android.graphics.Paint.Align.CENTER);
@@ -2799,7 +2800,7 @@ public class BrowserActivity extends Activity {
         }
         boolean can = current != null && (edgeSide < 0 ? current.canBack : current.canForward);
         edgeArrow.setText(edgeSide < 0 ? "‹" : "›");
-        edgeArrow.setTextColor(can ? Ui.ACCENT_LIGHT : Ui.TEXT_DIM);
+        edgeArrow.setTextColor(can ? Ui.TEXT : Ui.TEXT_DIM);
         edgeArrow.setVisibility(View.VISIBLE);
         float shift = Math.min(d * 0.4f, dp(56));
         edgeArrow.setTranslationX(edgeSide < 0 ? shift - dp(48) : webHolder.getWidth() - shift);
@@ -2874,9 +2875,9 @@ public class BrowserActivity extends Activity {
         if (pullIcon == null) {
             ImageView iv = new ImageView(this);
             iv.setImageResource(R.drawable.ic_refresh);
-            iv.setColorFilter(Ui.ACCENT_LIGHT);
+            iv.setColorFilter(Ui.TEXT);
             iv.setScaleType(ImageView.ScaleType.CENTER);
-            iv.setBackground(Ui.round(0xFF1E2026, dp(22)));
+            iv.setBackground(Ui.edged(BrowserActivity.this, Ui.TILE, dp(22)));
             iv.setElevation(dp(6));
             iv.setVisibility(View.GONE);
             webHolder.addView(iv, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
@@ -2909,8 +2910,8 @@ public class BrowserActivity extends Activity {
         int cur = Prefs.zoomFor(this, host);
         int[] now = {cur};
         bar.setProgress(Math.max(0, Math.min(15, (cur - 50) / 10)));
-        bar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
-        bar.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT_LIGHT));
+        bar.setProgressTintList(ColorStateList.valueOf(Ui.TEXT));
+        bar.setThumbTintList(ColorStateList.valueOf(Ui.TEXT));
         val.setText("Písmo: " + cur + " %");
         bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -2954,7 +2955,8 @@ public class BrowserActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(18), dp(16), dp(18), dp(18));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF0B0C0F);
+        bg.setColor(Ui.RAL7015);
+        bg.setStroke(Math.max(1, dp(1)), Ui.EDGE);
         bg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
         root.setBackground(bg);
 
@@ -2973,7 +2975,7 @@ public class BrowserActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.round(0xFF15171B, dp(20)));
+        card.setBackground(Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(20)));
         card.setPadding(0, dp(4), 0, dp(4));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
         clp.topMargin = dp(14);
@@ -3369,7 +3371,7 @@ public class BrowserActivity extends Activity {
         android.view.Window w = d.getWindow();
         if (w != null) {
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFF1C1B1F);
+            bg.setColor(Ui.RAL7015);
             bg.setCornerRadii(new float[]{dp(20), dp(20), dp(20), dp(20), 0, 0, 0, 0});
             w.setBackgroundDrawable(bg);
             w.setGravity(Gravity.BOTTOM);
