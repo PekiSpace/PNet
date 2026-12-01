@@ -196,7 +196,10 @@
         if (ad) {
           art.setAttribute("data-pb-seen", "1");
           const inner = cell && cell.firstElementChild ? cell.firstElementChild : art;
-          inner.style.setProperty("display", "none", "important");
+          // ne display:none – buňku s nulovou výškou bere X jako nezměřenou a při změně rozložení
+          // (rozbalení spodní lišty) ji pořád přeměřuje a přeskládává → problikávání; 1 px neviditelně stačí
+          for (const [k, v] of [["height", "1px"], ["min-height", "0"], ["max-height", "1px"], ["overflow", "hidden"],
+            ["visibility", "hidden"], ["pointer-events", "none"], ["padding", "0"], ["border", "0"]]) inner.style.setProperty(k, v, "important");
           continue;
         }
         // hlavička už je vykreslená (je v ní @jméno) a štítek v ní není → běžný příspěvek, dál se nekontroluje;
