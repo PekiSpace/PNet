@@ -33,8 +33,9 @@ function send(msg) {
 /** Sponzorované příspěvky („Reklama“) pryč z timeline – položky s promotedMetadata. */
 function promoted(e) {
   if (!e || typeof e !== "object") return false;
-  const ic = (e.content && e.content.itemContent) || (e.item && e.item.itemContent);
-  return !!(ic && ic.promotedMetadata);
+  if (typeof e.entryId === "string" && /^promoted|^superhero|^pinned-promoted/i.test(e.entryId)) return true;
+  const ic = (e.content && e.content.itemContent) || (e.item && e.item.itemContent) || e.itemContent;
+  return !!(ic && (ic.promotedMetadata || ic.promoted_metadata));
 }
 
 function prune(o, depth) {
@@ -74,7 +75,7 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
     try {
       const bytes = concat(chunks);
       const text = new TextDecoder("utf-8").decode(bytes);
-      if (text.indexOf("promotedMetadata") >= 0) {
+      if (text.indexOf("promotedMetadata") >= 0 || text.indexOf("promoted-tweet") >= 0 || text.indexOf("promoted_metadata") >= 0) {
         const json = JSON.parse(text);
         prune(json, 0);
         out = new TextEncoder().encode(JSON.stringify(json));
@@ -89,8 +90,8 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
     filter.close();
   };
 }, {
-  urls: ["*://x.com/i/api/*", "*://twitter.com/i/api/*", "*://api.x.com/*", "*://api.twitter.com/*"],
-  types: ["xmlhttprequest"]
+  // bez omezení typu – požadavky ze service workeru X Firefox nemusí hlásit jako xmlhttprequest
+  urls: ["*://x.com/i/api/*", "*://twitter.com/i/api/*", "*://api.x.com/*", "*://api.twitter.com/*"]
 }, ["blocking"]);
 
 // ------------------------------------------------------------------ ikony webů
