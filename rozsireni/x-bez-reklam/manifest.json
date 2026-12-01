@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X bez reklam",
-  "version": "1.1",
+  "version": "1.2",
   "description": "Schová sponzorované příspěvky (Reklama, Reklamy, Ad, Promoted) na X bez prázdného místa. Nic neposílá ani neukládá.",
   "author": "pekispace",
   "icons": {
@@ -25,7 +25,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "x-bez-reklam@peki.cz",
-      "strict_min_version": "128.0",
+      "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": [
           "none"
@@ -33,7 +33,7 @@
       }
     },
     "gecko_android": {
-      "strict_min_version": "128.0"
+      "strict_min_version": "142.0"
     }
   }
 }
