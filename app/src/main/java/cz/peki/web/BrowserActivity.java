@@ -203,13 +203,15 @@ public class BrowserActivity extends Activity {
         frame = new FrameLayout(this);
         frame.setBackgroundColor(Ui.RAL7015);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
-
+        // stránka přes celou výšku, spodní lišta pluje nad ní (průhledné okolí) a zajíždí najednou –
+        // stránka se při schování lišty nepřeskládává
         webHolder = new FrameLayout(this);
         webHolder.setBackgroundColor(0xFFFFFFFF);
-        root.addView(webHolder, new LinearLayout.LayoutParams(-1, 0, 1f));
+        frame.addView(webHolder, new FrameLayout.LayoutParams(-1, -1));
+        bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        frame.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        LinearLayout root = bottomBar;
 
         view = new PGeckoView(this);
         view.setTouchHook(new PGeckoView.TouchHook() {
@@ -231,26 +233,26 @@ public class BrowserActivity extends Activity {
         progress.setProgressTintList(ColorStateList.valueOf(Ui.TEXT));
         progress.setProgressBackgroundTintList(ColorStateList.valueOf(0x00000000));
         progress.setVisibility(View.GONE);
-        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM);
-        webHolder.addView(progress, plp);
         homeView = new ScrollView(this);
         homeView.setBackgroundColor(Ui.RAL7015);
         homeView.setFillViewport(true);
+        homeView.setClipToPadding(false);
         homeView.setVisibility(View.GONE);
-        webHolder.addView(homeView, webHolder.indexOfChild(progress), new FrameLayout.LayoutParams(-1, -1));
+        webHolder.addView(homeView, new FrameLayout.LayoutParams(-1, -1));
 
         // návrhy z historie při psaní adresy
         suggestBox = new LinearLayout(this);
         suggestBox.setOrientation(LinearLayout.VERTICAL);
         suggestBox.setBackgroundColor(Ui.RAL7021);
         suggestBox.setVisibility(View.GONE);
-        root.addView(suggestBox, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.setMargins(dp(8), 0, dp(8), 0);
+        root.addView(suggestBox, slp);
 
         // --- spodní lišta
         // adresní řádek a pod ním panel nástrojů – schovávají se spolu
         toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.VERTICAL);
-        toolbar.setBackgroundColor(Ui.RAL7015);
         toolbar.setPadding(dp(8), dp(6), dp(8), dp(8));
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
         // adresní řádek a nástroje jako jeden celek (RAL 7021, jemný tmavší okraj)
@@ -258,6 +260,8 @@ public class BrowserActivity extends Activity {
         unit.setOrientation(LinearLayout.VERTICAL);
         unit.setBackground(Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(26)));
         unit.setPadding(dp(6), dp(6), dp(6), dp(2));
+        // načítání: tenká čára nahoře v celku lišty
+        unit.addView(progress, new LinearLayout.LayoutParams(-1, dp(3)));
         toolbar.addView(unit, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout urlRow = new LinearLayout(this);
         urlRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -351,8 +355,8 @@ public class BrowserActivity extends Activity {
         findBar = new LinearLayout(this);
         findBar.setOrientation(LinearLayout.HORIZONTAL);
         findBar.setGravity(Gravity.CENTER_VERTICAL);
-        findBar.setBackgroundColor(Ui.RAL7015);
-        findBar.setPadding(dp(8), dp(6), dp(4), dp(14));
+        findBar.setBackground(Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(26)));
+        findBar.setPadding(dp(6), dp(6), dp(4), dp(6));
         findBar.setVisibility(View.GONE);
         findField = new EditText(this);
         findField.setSingleLine(true);
@@ -381,7 +385,14 @@ public class BrowserActivity extends Activity {
         findBar.addView(Ui.iconButton(this, "▲", v -> find(null, GeckoSession.FINDER_FIND_BACKWARDS)));
         findBar.addView(Ui.iconButton(this, "▼", v -> find(null, 0)));
         findBar.addView(Ui.iconButton(this, "✕", v -> closeFind()));
-        root.addView(findBar, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+        flp.setMargins(dp(8), dp(6), dp(8), dp(8));
+        root.addView(findBar, flp);
+        // úvodní stránka i stránka dole „pod“ lištou: úvodní stránka si nechá místo, ať jde dorolovat
+        bottomBar.addOnLayoutChangeListener((v, l, t2, r, b, ol, ot, or, ob) -> {
+            int h = b - t2;
+            if (homeView.getPaddingBottom() != h) homeView.post(() -> homeView.setPadding(0, 0, 0, h));
+        });
 
         // --- přehled panelů
         tabsOverlay = new FrameLayout(this);
@@ -391,7 +402,27 @@ public class BrowserActivity extends Activity {
         frame.addView(tabsOverlay, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(frame);
-        Ui.edgeToEdge(this, frame);
+        if (Build.VERSION.SDK_INT >= 30) {
+            // stránka i pod navigační lištou systému; spodní okraj si bere jen plovoucí lišta
+            getWindow().setDecorFitsSystemWindows(false);
+            frame.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets i = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.ime() | android.view.WindowInsets.Type.displayCutout());
+                v.setPadding(i.left, i.top, i.right, 0);
+                bottomBar.setPadding(0, 0, 0, i.bottom);
+                tabsOverlay.setPadding(0, 0, 0, i.bottom);
+                // s klávesnicí se stránka zkrátí nad ni, ať je vidět pole, do kterého se píše
+                int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                FrameLayout.LayoutParams wl = (FrameLayout.LayoutParams) webHolder.getLayoutParams();
+                if (wl.bottomMargin != ime) {
+                    wl.bottomMargin = ime;
+                    webHolder.setLayoutParams(wl);
+                }
+                return android.view.WindowInsets.CONSUMED;
+            });
+        } else {
+            Ui.edgeToEdge(this, frame);
+        }
     }
 
     /** Pozadí adresního řádku: zaoblené s tenkým rámečkem (fialové v anonymním panelu). */
@@ -1083,24 +1114,23 @@ public class BrowserActivity extends Activity {
         else if (scrollAcc < -dp(24)) showBar();
     }
 
+    private LinearLayout bottomBar;
+
+    /** Lišta zajede celá najednou (i s okrajem pod ní); stránka zůstává, jak je. */
     private void hideBar() {
         if (barHidden) return;
         barHidden = true;
-        toolbar.animate().cancel();
-        toolbar.animate().translationY(toolbar.getHeight()).setDuration(160).withEndAction(() -> {
-            // až po animaci, ať se stránka nepřeskládává při každém pixelu
-            if (barHidden) toolbar.setVisibility(View.GONE);
-        });
+        bottomBar.animate().cancel();
+        bottomBar.animate().translationY(bottomBar.getHeight()).setDuration(180);
     }
 
     private void showBar() {
         if (!barHidden) return;
         barHidden = false;
-        toolbar.animate().cancel();
+        bottomBar.animate().cancel();
         if (findBar.getVisibility() == View.VISIBLE || fullScreen) return;
         toolbar.setVisibility(View.VISIBLE);
-        toolbar.setTranslationY(toolbar.getHeight() > 0 ? toolbar.getHeight() : dp(56));
-        toolbar.animate().translationY(0).setDuration(160).withEndAction(null);
+        bottomBar.animate().translationY(0).setDuration(180);
     }
 
     /**
@@ -1776,6 +1806,8 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ hledání na stránce
 
     private void openFind() {
+        bottomBar.animate().cancel();
+        bottomBar.setTranslationY(0);
         toolbar.setVisibility(View.GONE);
         hideSuggestions();
         findBar.setVisibility(View.VISIBLE);
@@ -2266,9 +2298,10 @@ public class BrowserActivity extends Activity {
     private void setFullScreen(boolean full) {
         fullScreen = full;
         if (full) {
-            toolbar.setVisibility(View.GONE);
+            bottomBar.setVisibility(View.GONE);
             findBar.setVisibility(View.GONE);
         } else {
+            bottomBar.setVisibility(View.VISIBLE);
             barHidden = true;
             showBar();
         }

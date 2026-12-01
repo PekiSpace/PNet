@@ -3,8 +3,8 @@ plugins {
 }
 
 /** PNet nad GeckoView (jádro Firefoxu) s přibaleným uBlock Origin. */
-val appVersionCode = 47
-val appVersionName = "0.47"
+val appVersionCode = 48
+val appVersionName = "0.48"
 
 the<BasePluginExtension>().archivesName.set("PNet-$appVersionName")
 
