@@ -12,7 +12,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.webkit.MimeTypeMap;
-import android.webkit.URLUtil;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -123,9 +122,10 @@ final class Downloader {
             int semi = mime.indexOf(';');
             if (semi > 0) mime = mime.substring(0, semi).trim();
         }
-        String name = URLUtil.guessFileName(response.uri, disposition, mime);
-        if ((mime == null || mime.isEmpty() || "application/octet-stream".equals(mime)) && name.contains(".")) {
-            String ext = name.substring(name.lastIndexOf('.') + 1).toLowerCase();
+        String name = fileName(response.uri, disposition, mime);
+        String ext = extension(name);
+        if (ext != null && (mime == null || mime.isEmpty() || "application/octet-stream".equals(mime)
+                || "binary/octet-stream".equals(mime))) {
             String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
             if (m != null) mime = m;
         }
@@ -273,29 +273,100 @@ final class Downloader {
         return null;
     }
 
-    /** Přímý odkaz (video z X apod.) přes systémového správce stahování. */
-    static void url(Context c, String url, String userAgent, String mime, String fileName) {
+    /**
+     * Přímý odkaz (obrázek, odkaz, video) – stáhne ho Gecko se stejnými cookies jako web
+     * a uloží se stejně jako běžné stahování (název a přípona podle hlaviček odpovědi).
+     */
+    static void url(Context c, String url, String referrer) {
         if (url == null || url.startsWith("blob:") || url.startsWith("data:")) {
             Toast.makeText(c, "Tenhle typ stahování zatím neumím", Toast.LENGTH_SHORT).show();
             return;
         }
+        Context app = c.getApplicationContext();
         try {
-            String name = fileName != null ? fileName : URLUtil.guessFileName(url, null, mime);
-            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
-            if (mime != null) r.setMimeType(mime);
-            if (userAgent != null) r.addRequestHeader("User-Agent", userAgent);
-            r.setTitle(name);
-            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            if (Build.VERSION.SDK_INT >= 29) {
-                r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-            } else {
-                r.setDestinationInExternalFilesDir(c, Environment.DIRECTORY_DOWNLOADS, name);
-            }
-            long id = ((DownloadManager) c.getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(r);
-            DownloadsActivity.remember(c, id);
-            Toast.makeText(c, "Stahuji " + name, Toast.LENGTH_SHORT).show();
+            org.mozilla.geckoview.WebRequest.Builder b = new org.mozilla.geckoview.WebRequest.Builder(url);
+            if (referrer != null && (referrer.startsWith("http://") || referrer.startsWith("https://"))) b.referrer(referrer);
+            new org.mozilla.geckoview.GeckoWebExecutor(Gecko.runtime(app)).fetch(b.build()).accept(
+                    response -> main.post(() -> {
+                        if (response == null || response.statusCode >= 400) {
+                            Toast.makeText(app, "Stažení se nepovedlo" + (response != null ? " (" + response.statusCode + ")" : ""),
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        save(app, response);
+                    }),
+                    e -> main.post(() -> Toast.makeText(app, "Stažení se nepovedlo", Toast.LENGTH_SHORT).show()));
         } catch (Exception e) {
             Toast.makeText(c, "Stažení se nepovedlo", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    // ------------------------------------------------------------------ název souboru
+
+    /**
+     * Název z Content-Disposition (filename*= i filename=), jinak z poslední části adresy.
+     * Přípona se nepřepisuje; chybí-li, doplní se podle typu – jen když je typ známý (nikdy .bin).
+     */
+    static String fileName(String url, String disposition, String mime) {
+        String name = null;
+        if (disposition != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("filename\\*\\s*=\\s*([^']*)'[^']*'([^;]+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(disposition);
+            if (m.find()) {
+                try {
+                    String cs = m.group(1).trim();
+                    name = java.net.URLDecoder.decode(m.group(2).trim().replace("+", "%2B"), cs.isEmpty() ? "UTF-8" : cs);
+                } catch (Exception ignored) {
+                }
+            }
+            if (name == null) {
+                m = java.util.regex.Pattern.compile("filename\\s*=\\s*(\"([^\"]*)\"|[^;]+)", java.util.regex.Pattern.CASE_INSENSITIVE)
+                        .matcher(disposition);
+                if (m.find()) name = m.group(2) != null ? m.group(2) : m.group(1).trim();
+            }
+        }
+        if (name == null || name.trim().isEmpty()) {
+            try {
+                String seg = Uri.parse(url).getLastPathSegment();
+                if (seg != null) name = seg;
+            } catch (Exception ignored) {
+            }
+        }
+        if (name != null) {
+            int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+            if (slash >= 0) name = name.substring(slash + 1);
+            name = name.replaceAll("[\\x00-\\x1f:*?\"<>|]", "_").trim();
+            while (name.startsWith(".")) name = name.substring(1);
+        }
+        if (name == null || name.isEmpty()) name = "stazeny-soubor";
+        if (name.length() > 120) {
+            String ext = extension(name);
+            name = name.substring(0, 110) + (ext != null ? "." + ext : "");
+        }
+        if (extension(name) == null) {
+            String ext = mime == null ? null : MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+            if (ext == null) ext = queryFormat(url);
+            if (ext != null && !ext.equals("bin")) name = name + "." + ext;
+        }
+        return name;
+    }
+
+    /** Přípona (bez tečky, malými písmeny), nebo null. „1.0“ v názvu přípona není, „.zip“ za ní ano. */
+    static String extension(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot <= 0 || dot == name.length() - 1) return null;
+        String ext = name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+        if (ext.length() > 8 || !ext.matches("[a-z0-9]*[a-z][a-z0-9]*")) return null;
+        return ext;
+    }
+
+    /** Obrázky z X apod.: …/media/ABC?format=jpg&name=large → jpg. */
+    private static String queryFormat(String url) {
+        try {
+            String f = Uri.parse(url).getQueryParameter("format");
+            if (f != null && f.matches("[A-Za-z0-9]{2,5}")) return f.toLowerCase(java.util.Locale.ROOT);
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 }

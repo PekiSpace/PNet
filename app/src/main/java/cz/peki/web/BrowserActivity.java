@@ -1697,13 +1697,13 @@ public class BrowserActivity extends Activity {
             acts.add(() -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_TEXT, link), null)));
             labels.add("Stáhnout odkaz");
-            acts.add(() -> Downloader.url(this, link, null, null, null));
+            acts.add(() -> Downloader.url(this, link, t.url));
         }
         if (el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE && src != null) {
             labels.add("Otevřít obrázek v novém panelu");
             acts.add(() -> switchTo(newTab(src, t.priv)));
             labels.add("Stáhnout obrázek");
-            acts.add(() -> Downloader.url(this, src, null, null, null));
+            acts.add(() -> Downloader.url(this, src, t.url));
             labels.add("Kopírovat adresu obrázku");
             acts.add(() -> copy(src));
         }
@@ -1711,7 +1711,7 @@ public class BrowserActivity extends Activity {
             labels.add("Stáhnout video");
             acts.add(() -> {
                 if (src != null && (src.startsWith("http://") || src.startsWith("https://"))) {
-                    Downloader.url(this, src, null, "video/mp4", null);
+                    Downloader.url(this, src, t.url);
                 } else {
                     // MSE / blob: web posílá video po kouscích, celý soubor neexistuje
                     Toast.makeText(this, "Tohle video web posílá po kouscích – stáhnout nejde", Toast.LENGTH_LONG).show();
