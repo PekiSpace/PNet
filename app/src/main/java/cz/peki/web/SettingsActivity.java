@@ -153,7 +153,7 @@ public class SettingsActivity extends Activity {
     private LinearLayout sectionList() {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setBackground(framed(Ui.RAL7021, 20));
+        list.setBackground(edged(Ui.RAL7021, 20));
         list.setPadding(dp(4), dp(4), dp(4), dp(4));
         list.setLayoutParams(params(16));
         root.addView(list);
@@ -163,7 +163,7 @@ public class SettingsActivity extends Activity {
     private void addRow(LinearLayout list, String title, String subtitle, Runnable onClick) {
         if (list.getChildCount() > 0) {
             View div = new View(this);
-            div.setBackgroundColor(Ui.FRAME_DIM);
+            div.setBackgroundColor(Ui.EDGE);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
             lp.setMarginStart(dp(16));
             lp.setMarginEnd(dp(16));
@@ -231,7 +231,7 @@ public class SettingsActivity extends Activity {
         row.setLayoutParams(params(12));
         TextView back = Ui.text(this, "‹", 30, Ui.TEXT);
         back.setGravity(Gravity.CENTER);
-        back.setBackground(framed(Ui.RAL7021, 22));
+        back.setBackground(edged(Ui.RAL7021, 22));
         back.setClickable(true);
         back.setOnClickListener(v -> showMain());
         row.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -466,15 +466,15 @@ public class SettingsActivity extends Activity {
         return Ui.round(color, dp(radiusDp));
     }
 
-    private GradientDrawable framed(int color, int radiusDp) {
-        return Ui.framed(this, color, dp(radiusDp));
+    private GradientDrawable edged(int color, int radiusDp) {
+        return Ui.edged(this, color, dp(radiusDp));
     }
 
     /** Karta s nadpisem; vrací obsah karty. */
     private LinearLayout card(String title) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(framed(Ui.RAL7021, 20));
+        c.setBackground(edged(Ui.RAL7021, 20));
         c.setPadding(dp(16), dp(14), dp(16), dp(16));
         c.setLayoutParams(params(16));
         TextView t = Ui.text(this, title, 17, Ui.TEXT);
@@ -499,7 +499,7 @@ public class SettingsActivity extends Activity {
     private TextView button(LinearLayout parent, String text, boolean primary, Runnable onClick) {
         TextView b = Ui.text(this, text, 15, Ui.TEXT);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(framed(Ui.RAL7015, 14));
+        b.setBackground(edged(Ui.RAL7015, 14));
         if (primary) b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setPadding(dp(16), dp(13), dp(16), dp(13));
         b.setClickable(true);
@@ -537,7 +537,7 @@ public class SettingsActivity extends Activity {
         Runnable paint = () -> {
             for (TextView v : views) {
                 boolean on = v.getTag().equals(selected[0]);
-                v.setBackground(on ? framed(Ui.RAL7015, 18) : rounded(0xFF3A3E41, 18));
+                v.setBackground(on ? edged(Ui.RAL7015, 18) : rounded(0xFF3A3E41, 18));
             }
         };
         for (String[] o : options) {

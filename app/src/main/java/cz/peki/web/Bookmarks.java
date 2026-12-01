@@ -441,7 +441,12 @@ final class Bookmarks extends SQLiteOpenHelper {
         return new File(dir, host.replaceAll("[^a-zA-Z0-9.-]", "_") + ".png");
     }
 
-    /** Uloží ikonu webu, kterou poslala stránka (nikam se pro ni nechodí). */
+    // načtené ikony v paměti – úvodní stránka je při každém zobrazení nečte znovu z disku
+    private final android.util.LruCache<String, Bitmap> mem = new android.util.LruCache<>(96);
+    // weby, pro které se ikona v tomhle běhu aplikace už stahovala (ať se nezkouší dokola)
+    private final java.util.Set<String> tried = new java.util.HashSet<>();
+
+    /** Uloží ikonu webu, kterou poslala stránka. */
     void saveIcon(String host, Bitmap icon) {
         if (host == null || icon == null) return;
         File f = iconFile(host);
@@ -449,13 +454,56 @@ final class Bookmarks extends SQLiteOpenHelper {
         Bitmap b = icon.getWidth() > 96 ? Bitmap.createScaledBitmap(icon, 96, 96 * icon.getHeight() / icon.getWidth(), true) : icon;
         try (FileOutputStream out = new FileOutputStream(f)) {
             b.compress(Bitmap.CompressFormat.PNG, 100, out);
+            mem.put(host, b);
         } catch (Exception ignored) {
         }
     }
 
     Bitmap icon(String host) {
         if (host == null) return null;
+        Bitmap b = mem.get(host);
+        if (b != null) return b;
         File f = iconFile(host);
-        return f.exists() ? BitmapFactory.decodeFile(f.getPath()) : null;
+        b = f.exists() ? BitmapFactory.decodeFile(f.getPath()) : null;
+        if (b != null) mem.put(host, b);
+        return b;
+    }
+
+    /**
+     * Web bez uložené ikony (třeba po obnovení ze zálohy): stáhne ji jednou z webu
+     * (apple-touch-icon, jinak favicon.ico), uloží a předá. Bez úspěchu se v tomhle běhu už nezkouší.
+     */
+    void fetchIcon(String host, java.util.function.Consumer<Bitmap> done) {
+        if (host == null || icon(host) != null || !tried.add(host)) return;
+        fetchIcon(host, new String[]{"/apple-touch-icon.png", "/favicon.ico"}, 0, done);
+    }
+
+    private void fetchIcon(String host, String[] paths, int i, java.util.function.Consumer<Bitmap> done) {
+        if (i >= paths.length) return;
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        try {
+            org.mozilla.geckoview.WebRequest req = new org.mozilla.geckoview.WebRequest.Builder("https://" + host + paths[i]).build();
+            new org.mozilla.geckoview.GeckoWebExecutor(Gecko.runtime(ctx)).fetch(req).accept(r -> new Thread(() -> {
+                // čtení těla odpovědi blokuje – mimo hlavní vlákno
+                Bitmap b = null;
+                if (r != null && r.statusCode < 400 && r.body != null) {
+                    try (java.io.InputStream in = r.body) {
+                        b = BitmapFactory.decodeStream(in);
+                    } catch (Exception ignored) {
+                    }
+                }
+                Bitmap got = b != null && b.getWidth() >= 16 ? b : null;
+                main.post(() -> {
+                    if (got != null) {
+                        saveIcon(host, got);
+                        Bitmap saved = icon(host);
+                        if (saved != null) done.accept(saved);
+                    } else {
+                        fetchIcon(host, paths, i + 1, done);
+                    }
+                });
+            }).start(), e -> main.post(() -> fetchIcon(host, paths, i + 1, done)));
+        } catch (Exception ignored) {
+        }
     }
 }

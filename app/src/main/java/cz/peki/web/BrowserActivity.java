@@ -1609,6 +1609,13 @@ public class BrowserActivity extends Activity {
             TextView letter = Ui.text(this, base.isEmpty() ? "?" : base.substring(0, 1).toUpperCase(), 22, Ui.TEXT);
             letter.setGravity(Gravity.CENTER);
             circle.addView(letter, new FrameLayout.LayoutParams(-1, -1));
+            // ikona ještě není uložená – stáhne se jednou a písmeno se nahradí
+            Bookmarks.get(this).fetchIcon(host, bmp -> {
+                circle.removeAllViews();
+                ImageView iv = new ImageView(this);
+                iv.setImageBitmap(bmp);
+                circle.addView(iv, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+            });
         }
         t.addView(circle, new LinearLayout.LayoutParams(dp(56), dp(56)));
         TextView tv = Ui.line(this, label, 12, Ui.TEXT);
