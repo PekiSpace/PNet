@@ -186,34 +186,36 @@
     const xlog = (text) => { try { if (port) port.postMessage({ event: "xlog", text: "[stránka] " + text }); } catch (e) {} };
     const scan = (root) => {
       for (const art of root.querySelectorAll('article:not([data-pb-seen])')) {
-        // hlavička se jménem ještě není – příspěvek se zkontroluje při další změně
-        if (!art.querySelector('[data-testid="User-Name"]')) continue;
-        art.setAttribute("data-pb-seen", "1");
         const cell = art.closest('[data-testid="cellInnerDiv"]');
         let ad = !!(cell || art).querySelector('[data-testid="placementTracking"]');
-        // štítek reklamy hledá v listových prvcích mimo text příspěvku (čas tam být může i nemusí)
-        if (!ad) for (const el of art.querySelectorAll("span, div")) {
-          if (el.childElementCount !== 0 || el.closest('[data-testid="tweetText"]')) continue;
-          if (LABEL.test(el.textContent.trim())) { ad = true; break; }
-        }
+        // štítek reklamy v textu mimo samotný text příspěvku (prochází textové uzly, ne prvky)
         if (!ad) {
-          // prvních pár příspěvků bez času vypsat – ukáže, jak teď vypadá hlavička reklamy
-          if (!art.querySelector("time") && logged < 8) {
-            logged++;
-            const head = art.querySelector('[data-testid="User-Name"]');
-            const row = head && head.parentElement && head.parentElement.parentElement ? head.parentElement.parentElement : art;
-            const texts = [];
-            for (const el of row.querySelectorAll("*")) {
-              if (el.childElementCount === 0 && el.textContent.trim()) texts.push(el.tagName.toLowerCase() + ":" + el.textContent.trim().slice(0, 30));
-              if (texts.length > 12) break;
-            }
-            xlog("příspěvek bez času, nepoznán: " + texts.join(" | "));
+          const w = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
+          for (let n = w.nextNode(); n; n = w.nextNode()) {
+            const t = n.nodeValue.trim();
+            if (t && t.length < 16 && LABEL.test(t) && !(n.parentElement && n.parentElement.closest('[data-testid="tweetText"]'))) { ad = true; break; }
           }
+        }
+        if (ad) {
+          art.setAttribute("data-pb-seen", "1");
+          const inner = cell && cell.firstElementChild ? cell.firstElementChild : art;
+          inner.style.setProperty("display", "none", "important");
+          xlog("reklama schována (" + (cell ? "buňka" : "příspěvek") + ")");
           continue;
         }
-        const inner = cell && cell.firstElementChild ? cell.firstElementChild : art;
-        inner.style.setProperty("display", "none", "important");
-        xlog("reklama schována (" + (cell ? "buňka" : "příspěvek") + ")");
+        // běžný příspěvek (má čas) už se dál nekontroluje; ostatní se zkontrolují při další změně
+        if (art.querySelector("time")) { art.setAttribute("data-pb-seen", "1"); continue; }
+        if (logged < 8 && art.textContent.length > 40 && !art.hasAttribute("data-pb-logged")) {
+          art.setAttribute("data-pb-logged", "1");
+          logged++;
+          const texts = [];
+          const w = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
+          for (let n = w.nextNode(); n && texts.length < 10; n = w.nextNode()) {
+            const t = n.nodeValue.trim();
+            if (t) texts.push((n.parentElement ? n.parentElement.tagName.toLowerCase() : "?") + ":" + t.slice(0, 25));
+          }
+          xlog("příspěvek bez času, nepoznán: " + texts.join(" | "));
+        }
       }
     };
     const start = () => {

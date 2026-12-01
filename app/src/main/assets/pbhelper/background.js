@@ -38,25 +38,37 @@ xlog("pomocník spuštěn");
 
 // ------------------------------------------------------------------ X / Twitter
 
-/** Sponzorované příspěvky („Reklama“) pryč z timeline – položky s promotedMetadata. */
-function promoted(e) {
-  if (!e || typeof e !== "object") return false;
-  if (typeof e.entryId === "string" && /^promoted|^superhero|^pinned-promoted/i.test(e.entryId)) return true;
-  const ic = (e.content && e.content.itemContent) || (e.item && e.item.itemContent) || e.itemContent;
-  return !!(ic && (ic.promotedMetadata || ic.promoted_metadata));
+/** Je někde uvnitř značka reklamy (promotedMetadata)? Při nálezu si zapamatuje cestu (pro záznam). */
+let found = [];
+function hasPromo(o, depth, path) {
+  if (!o || typeof o !== "object" || depth > 40) return false;
+  for (const key in o) {
+    if (!Object.prototype.hasOwnProperty.call(o, key)) continue;
+    if ((key === "promotedMetadata" || key === "promoted_metadata") && o[key]) {
+      if (found.length < 3) found.push(path + "." + key);
+      return true;
+    }
+    if (hasPromo(o[key], depth + 1, path + "." + key)) return true;
+  }
+  return false;
 }
 
+/** Sponzorované příspěvky pryč z timeline – každá položka (má entryId), ve které je značka reklamy. */
 let pruned = 0;
-function prune(o, depth) {
+function prune(o, depth, path) {
   if (!o || typeof o !== "object" || depth > 60) return;
   if (Array.isArray(o)) {
     for (let i = o.length - 1; i >= 0; i--) {
-      if (promoted(o[i])) { o.splice(i, 1); pruned++; }
-      else prune(o[i], depth + 1);
+      const e = o[i];
+      const entry = e && typeof e === "object" && typeof e.entryId === "string";
+      if (entry && (/^promoted|^superhero|^pinned-promoted/i.test(e.entryId) || hasPromo(e, 0, path + "[" + e.entryId + "]"))) {
+        o.splice(i, 1);
+        pruned++;
+      } else prune(e, depth + 1, path + "[]");
     }
     return;
   }
-  for (const key in o) if (Object.prototype.hasOwnProperty.call(o, key)) prune(o[key], depth + 1);
+  for (const key in o) if (Object.prototype.hasOwnProperty.call(o, key)) prune(o[key], depth + 1, path + "." + key);
 }
 
 function concat(chunks) {
@@ -90,9 +102,11 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
       if (marked) {
         const json = JSON.parse(text);
         pruned = 0;
-        prune(json, 0);
+        found = [];
+        prune(json, 0, "");
         out = new TextEncoder().encode(JSON.stringify(json));
-        xlog(path + " – značka reklamy ano, vyříznuto " + pruned);
+        if (!pruned) { found = []; hasPromo(json, 0, ""); }
+        xlog(path + " – značka reklamy ano, vyříznuto " + pruned + (found.length ? ", kde: " + found.join(" ; ").slice(0, 300) : ""));
       } else if (/timeline|Timeline|HomeLatest|graphql/.test(path)) {
         // reklama může přijít i bez známé značky – ukázat, jaké klíče s „promot“ v odpovědi jsou
         const m = text.match(/"[A-Za-z_]*[Pp]romot[A-Za-z_]*"/g);
