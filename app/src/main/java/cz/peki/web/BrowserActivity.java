@@ -1202,6 +1202,7 @@ public class BrowserActivity extends Activity {
         if (ubo != null) sheetRow(items, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
         sheetRow(items, R.drawable.ic_visibility_off, "Nový anonymní panel", sheet, 22);
         sheetRow(items, R.drawable.ic_history, "Historie", sheet, 4);
+        if (page) sheetRow(items, R.drawable.ic_add_to_home_screen, "Přidat na plochu", sheet, 26);
         if (page) sheetRow(items, R.drawable.ic_format_size, "Velikost písma", sheet, 23);
         if (page) sheetRow(items, R.drawable.ic_translate, current.translated ? "Původní stránka" : "Přeložit stránku", sheet, 30);
         items.setPadding(0, dp(6), 0, dp(6));
@@ -1457,6 +1458,9 @@ public class BrowserActivity extends Activity {
                 return true;
             case 30:
                 translate(current);
+                return true;
+            case 26:
+                addToHome(current);
                 return true;
             case 28:
                 print(current);
@@ -1870,6 +1874,45 @@ public class BrowserActivity extends Activity {
             showUrl();
             updateNav();
         }
+    }
+
+    /** Zástupce webu na ploše – otevře web přímo v PNetu (Zpět pak vrací do spouštěče). */
+    private void addToHome(Tab t) {
+        android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+        if (sm == null || !sm.isRequestPinShortcutSupported()) {
+            Toast.makeText(this, "Spouštěč neumí přidat zástupce", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String url = t.url();
+        String host = Uri.parse(url).getHost();
+        String title = t.title;
+        if (title == null || title.isEmpty()) title = displayUrl(url);
+        int size = 288;
+        Bitmap icon = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(icon);
+        c.drawColor(Ui.BG);
+        Bitmap fav = Bookmarks.get(this).icon(host);
+        if (fav != null) {
+            int s = 120;
+            c.drawBitmap(fav, null, new android.graphics.Rect((size - s) / 2, (size - s) / 2, (size + s) / 2, (size + s) / 2),
+                    new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+        } else {
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setColor(Ui.ACCENT_LIGHT);
+            p.setTextSize(110);
+            p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            p.setTextAlign(android.graphics.Paint.Align.CENTER);
+            String base = host == null ? "?" : (host.startsWith("www.") ? host.substring(4) : host);
+            c.drawText(base.substring(0, 1).toUpperCase(), size / 2f, size / 2f + 38, p);
+        }
+        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(this, BrowserActivity.class);
+        android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(this, "web-" + url.hashCode())
+                .setShortLabel(title.length() > 24 ? title.substring(0, 24) : title)
+                .setLongLabel(title)
+                .setIcon(android.graphics.drawable.Icon.createWithAdaptiveBitmap(icon))
+                .setIntent(open)
+                .build();
+        sm.requestPinShortcut(info, null);
     }
 
     @SuppressWarnings("deprecation")
