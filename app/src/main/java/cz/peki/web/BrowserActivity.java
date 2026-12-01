@@ -201,7 +201,7 @@ public class BrowserActivity extends Activity {
 
     private void buildUi() {
         frame = new FrameLayout(this);
-        frame.setBackgroundColor(Ui.BG);
+        frame.setBackgroundColor(Ui.RAL7015);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -250,7 +250,7 @@ public class BrowserActivity extends Activity {
         // adresní řádek a pod ním panel nástrojů – schovávají se spolu
         toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.VERTICAL);
-        toolbar.setBackgroundColor(Ui.BG);
+        toolbar.setBackgroundColor(Ui.RAL7015);
         toolbar.setPadding(dp(8), dp(6), dp(8), dp(8));
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
         // adresní řádek a nástroje jako jeden celek (RAL 7021, jemný tmavší okraj)
@@ -351,7 +351,7 @@ public class BrowserActivity extends Activity {
         findBar = new LinearLayout(this);
         findBar.setOrientation(LinearLayout.HORIZONTAL);
         findBar.setGravity(Gravity.CENTER_VERTICAL);
-        findBar.setBackgroundColor(Ui.BG);
+        findBar.setBackgroundColor(Ui.RAL7015);
         findBar.setPadding(dp(8), dp(6), dp(4), dp(14));
         findBar.setVisibility(View.GONE);
         findField = new EditText(this);
@@ -1527,38 +1527,6 @@ public class BrowserActivity extends Activity {
         }
         homeGridFinish(grid);
 
-        // nedávno navštívené weby (jeden na web, ne ty z Rychlého přístupu); v anonymním panelu ne
-        if (prefHistory && !current.priv) {
-            java.util.Set<String> seen = new java.util.HashSet<>();
-            for (Bookmarks.Item f : favs) {
-                String h = Uri.parse(f.url).getHost();
-                if (h != null) seen.add(h);
-            }
-            List<HistoryDb.Entry> recent = new ArrayList<>();
-            for (HistoryDb.Entry e : history.recent(null, 200)) {
-                String h = Uri.parse(e.url).getHost();
-                if (h == null || !seen.add(h)) continue;
-                recent.add(e);
-                if (recent.size() == 8) break;
-            }
-            if (!recent.isEmpty()) {
-                homeSection(col, "Nedávno navštívené", v -> onMenu(4));
-                LinearLayout rg = homeGrid(col);
-                for (HistoryDb.Entry e : recent) {
-                    String label = e.title == null || e.title.isEmpty() ? displayUrl(Uri.parse(e.url).getHost()) : e.title;
-                    homeTile(rg, label, e.url, -1, () -> new android.app.AlertDialog.Builder(this)
-                            .setTitle(label)
-                            .setItems(new String[]{"Otevřít v novém panelu", "Smazat z historie"}, (d, w) -> {
-                                if (w == 0) switchTo(newTab(e.url));
-                                else {
-                                    history.delete(e.url);
-                                    updateHome();
-                                }
-                            }).show());
-                }
-                homeGridFinish(rg);
-            }
-        }
         homeView.setVisibility(View.VISIBLE);
     }
 
@@ -1597,16 +1565,16 @@ public class BrowserActivity extends Activity {
         t.setPadding(dp(4), dp(8), dp(4), dp(8));
         t.setClickable(true);
         FrameLayout circle = new FrameLayout(this);
-        circle.setBackground(Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(18)));
+        circle.setBackground(Ui.edged(BrowserActivity.this, Ui.RAL7021, dp(14)));
         String host = Uri.parse(url).getHost();
         Bitmap ic = Bookmarks.get(this).icon(host);
         if (ic != null) {
             ImageView iv = new ImageView(this);
             iv.setImageBitmap(ic);
-            circle.addView(iv, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+            circle.addView(iv, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
         } else {
             String base = host == null ? "?" : (host.startsWith("www.") ? host.substring(4) : host);
-            TextView letter = Ui.text(this, base.isEmpty() ? "?" : base.substring(0, 1).toUpperCase(), 22, Ui.TEXT);
+            TextView letter = Ui.text(this, base.isEmpty() ? "?" : base.substring(0, 1).toUpperCase(), 17, Ui.TEXT);
             letter.setGravity(Gravity.CENTER);
             circle.addView(letter, new FrameLayout.LayoutParams(-1, -1));
             // ikona ještě není uložená – stáhne se jednou a písmeno se nahradí
@@ -1614,11 +1582,11 @@ public class BrowserActivity extends Activity {
                 circle.removeAllViews();
                 ImageView iv = new ImageView(this);
                 iv.setImageBitmap(bmp);
-                circle.addView(iv, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+                circle.addView(iv, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
             });
         }
-        t.addView(circle, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        TextView tv = Ui.line(this, label, 12, Ui.TEXT);
+        t.addView(circle, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView tv = Ui.line(this, label, 11, Ui.TEXT);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(0, dp(6), 0, 0);
         t.addView(tv, new LinearLayout.LayoutParams(-1, -2));
