@@ -1,4 +1,4 @@
-// X bez reklam – schová sponzorované příspěvky na x.com / twitter.com.
+// No ads X – schová sponzorované příspěvky na x.com / twitter.com.
 // Nic nikam neposílá, nic neukládá, nepotřebuje žádná oprávnění kromě přístupu na X.
 // Schová se obsah buňky (ne buňka) – X pak sám přepočítá výšky a nezůstane prázdné místo.
 (() => {

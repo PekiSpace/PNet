@@ -1,0 +1,29 @@
+# Rozšíření „No ads X“ pro Firefox a Chrome – zabalí se do .zip a dá do Releases (tag no-ads-x-vX).
+name: No ads X
+on:
+  push:
+    paths: ["rozsireni/no-ads-x/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zabalit
+        run: |
+          VER=$(jq -r .version rozsireni/no-ads-x/manifest.json)
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          (cd rozsireni/no-ads-x && zip -X -r "$GITHUB_WORKSPACE/no-ads-x-$VER.zip" manifest.json content.js icon48.png icon128.png _locales)
+      - name: Do Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="no-ads-x-v$VER"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "no-ads-x-$VER.zip" --clobber
+          else
+            gh release create "$TAG" "no-ads-x-$VER.zip" --title "No ads X $VER" --latest=false \
+              --notes "Rozšíření pro Firefox a Chrome. Sestaveno z ${GITHUB_SHA::7}."
+          fi

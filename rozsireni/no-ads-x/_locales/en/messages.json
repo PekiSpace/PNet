@@ -1,0 +1,8 @@
+{
+  "name": {
+    "message": "No ads X"
+  },
+  "description": {
+    "message": "Hides promoted posts (Ad, Promoted …) on X without leaving empty space. Sends and stores nothing."
+  }
+}
