@@ -181,9 +181,6 @@
   if (/(^|\.)(x|twitter)\.com$/.test(location.hostname)) {
     // štítek X občas mění (Reklama, Reklamy, Ad …)
     const LABEL = /^(ads?|promoted|sponsored|reklam[ay]?|sponzorováno|propagováno)$/i;
-    let logged = 0;
-    // port se deklaruje níž – volání před jeho vznikem jen tiše propadne (try)
-    const xlog = (text) => { try { if (port) port.postMessage({ event: "xlog", text: "[stránka] " + text }); } catch (e) {} };
     const scan = (root) => {
       for (const art of root.querySelectorAll('article:not([data-pb-seen])')) {
         const cell = art.closest('[data-testid="cellInnerDiv"]');
@@ -200,26 +197,20 @@
           art.setAttribute("data-pb-seen", "1");
           const inner = cell && cell.firstElementChild ? cell.firstElementChild : art;
           inner.style.setProperty("display", "none", "important");
-          xlog("reklama schována (" + (cell ? "buňka" : "příspěvek") + ")");
           continue;
         }
-        // běžný příspěvek (má čas) už se dál nekontroluje; ostatní se zkontrolují při další změně
-        if (art.querySelector("time")) { art.setAttribute("data-pb-seen", "1"); continue; }
-        if (logged < 8 && art.textContent.length > 40 && !art.hasAttribute("data-pb-logged")) {
-          art.setAttribute("data-pb-logged", "1");
-          logged++;
-          const texts = [];
-          const w = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
-          for (let n = w.nextNode(); n && texts.length < 10; n = w.nextNode()) {
-            const t = n.nodeValue.trim();
-            if (t) texts.push((n.parentElement ? n.parentElement.tagName.toLowerCase() : "?") + ":" + t.slice(0, 25));
+        // hlavička už je vykreslená (je v ní @jméno) a štítek v ní není → běžný příspěvek, dál se nekontroluje;
+        // jinak se zkontroluje při další změně stránky
+        const w2 = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
+        for (let n = w2.nextNode(); n; n = w2.nextNode()) {
+          if (/^@\w/.test(n.nodeValue.trim()) && !(n.parentElement && n.parentElement.closest('[data-testid="tweetText"]'))) {
+            art.setAttribute("data-pb-seen", "1");
+            break;
           }
-          xlog("příspěvek bez času, nepoznán: " + texts.join(" | "));
         }
       }
     };
     const start = () => {
-      setTimeout(() => xlog("běží na " + location.pathname + ", příspěvků: " + document.querySelectorAll("article").length), 4000);
       scan(document);
       new MutationObserver(() => scan(document)).observe(document.body || document.documentElement, { childList: true, subtree: true });
     };

@@ -22,53 +22,41 @@ function connect() {
 }
 connect();
 
-const queue = [];
 function send(msg) {
   if (port) {
-    try { port.postMessage(msg); return; } catch (e) {}
+    try { port.postMessage(msg); } catch (e) {}
   }
-  if (msg.event === "xlog" && queue.length < 50) queue.push(msg);
 }
-setInterval(() => {
-  while (port && queue.length) send(queue.shift());
-}, 1000);
-
-function xlog(text) { send({ event: "xlog", text: "[pozadí] " + text }); }
-xlog("pomocník spuštěn");
 
 // ------------------------------------------------------------------ X / Twitter
 
-/** Je někde uvnitř značka reklamy (promotedMetadata)? Při nálezu si zapamatuje cestu (pro záznam). */
-let found = [];
-function hasPromo(o, depth, path) {
+/** Je někde uvnitř značka reklamy (promotedMetadata)? */
+function hasPromo(o, depth) {
   if (!o || typeof o !== "object" || depth > 40) return false;
   for (const key in o) {
     if (!Object.prototype.hasOwnProperty.call(o, key)) continue;
     if ((key === "promotedMetadata" || key === "promoted_metadata") && o[key]) {
-      if (found.length < 3) found.push(path + "." + key);
       return true;
     }
-    if (hasPromo(o[key], depth + 1, path + "." + key)) return true;
+    if (hasPromo(o[key], depth + 1)) return true;
   }
   return false;
 }
 
 /** Sponzorované příspěvky pryč z timeline – každá položka (má entryId), ve které je značka reklamy. */
-let pruned = 0;
-function prune(o, depth, path) {
+function prune(o, depth) {
   if (!o || typeof o !== "object" || depth > 60) return;
   if (Array.isArray(o)) {
     for (let i = o.length - 1; i >= 0; i--) {
       const e = o[i];
       const entry = e && typeof e === "object" && typeof e.entryId === "string";
-      if (entry && (/^promoted|^superhero|^pinned-promoted/i.test(e.entryId) || hasPromo(e, 0, path + "[" + e.entryId + "]"))) {
+      if (entry && (/^promoted|^superhero|^pinned-promoted/i.test(e.entryId) || hasPromo(e, 0))) {
         o.splice(i, 1);
-        pruned++;
-      } else prune(e, depth + 1, path + "[]");
+      } else prune(e, depth + 1);
     }
     return;
   }
-  for (const key in o) if (Object.prototype.hasOwnProperty.call(o, key)) prune(o[key], depth + 1, path + "." + key);
+  for (const key in o) if (Object.prototype.hasOwnProperty.call(o, key)) prune(o[key], depth + 1);
 }
 
 function concat(chunks) {
@@ -86,7 +74,6 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
   try {
     filter = browser.webRequest.filterResponseData(details.requestId);
   } catch (e) {
-    xlog("nejde číst odpověď: " + e);
     return;
   }
   const chunks = [];
@@ -94,26 +81,15 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
   filter.onerror = () => {};
   filter.onstop = () => {
     let out = null;
-    const path = details.url.replace(/^https?:\/\/[^/]+/, "").split("?")[0].slice(0, 70);
     try {
       const bytes = concat(chunks);
       const text = new TextDecoder("utf-8").decode(bytes);
-      const marked = text.indexOf("promotedMetadata") >= 0 || text.indexOf("promoted-tweet") >= 0 || text.indexOf("promoted_metadata") >= 0;
-      if (marked) {
+      if (text.indexOf("promotedMetadata") >= 0 || text.indexOf("promoted-tweet") >= 0 || text.indexOf("promoted_metadata") >= 0) {
         const json = JSON.parse(text);
-        pruned = 0;
-        found = [];
-        prune(json, 0, "");
+        prune(json, 0);
         out = new TextEncoder().encode(JSON.stringify(json));
-        if (!pruned) { found = []; hasPromo(json, 0, ""); }
-        xlog(path + " – značka reklamy ano, vyříznuto " + pruned + (found.length ? ", kde: " + found.join(" ; ").slice(0, 300) : ""));
-      } else if (/timeline|Timeline|HomeLatest|graphql/.test(path)) {
-        // reklama může přijít i bez známé značky – ukázat, jaké klíče s „promot“ v odpovědi jsou
-        const m = text.match(/"[A-Za-z_]*[Pp]romot[A-Za-z_]*"/g);
-        xlog(path + " – " + Math.round(bytes.length / 1024) + " kB, bez známé značky" + (m ? ", klíče: " + Array.from(new Set(m)).slice(0, 5).join(" ") : ""));
       }
     } catch (e) {
-      xlog(path + " – chyba: " + e);
       out = null;
     }
     try {

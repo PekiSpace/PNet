@@ -34,23 +34,6 @@ final class Helper {
 
     private static Helper instance;
 
-    /** Záznam pomocníka o reklamách na X (jen v paměti, jen pro diagnostiku). */
-    static final java.util.ArrayDeque<String> XLOG = new java.util.ArrayDeque<>();
-
-    static synchronized void xlog(String line) {
-        String t = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date());
-        XLOG.addLast(t + "  " + line);
-        while (XLOG.size() > 300) XLOG.removeFirst();
-    }
-
-    static synchronized String xlogText() {
-        return XLOG.isEmpty() ? "(zatím nic – pomocník na X nic nehlásil)" : String.join("\n", XLOG);
-    }
-
-    static synchronized void xlogClear() {
-        XLOG.clear();
-    }
-
     static synchronized Helper get(Context c) {
         if (instance == null) instance = new Helper(c.getApplicationContext());
         return instance;
@@ -135,10 +118,6 @@ final class Helper {
                 } catch (Exception ignored) {
                 }
                 p.postMessage(r);
-                return;
-            }
-            if ("xlog".equals(m.optString("event"))) {
-                xlog(m.optString("text"));
                 return;
             }
             if ("block".equals(m.optString("event"))) {
