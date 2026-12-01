@@ -181,6 +181,9 @@
   if (/(^|\.)(x|twitter)\.com$/.test(location.hostname)) {
     // štítek X občas mění (Reklama, Reklamy, Ad …)
     const LABEL = /^(ads?|promoted|sponsored|reklam[ay]?|sponzorováno|propagováno)$/i;
+    let logged = 0;
+    // port se deklaruje níž – volání před jeho vznikem jen tiše propadne (try)
+    const xlog = (text) => { try { if (port) port.postMessage({ event: "xlog", text: "[stránka] " + text }); } catch (e) {} };
     const scan = (root) => {
       for (const art of root.querySelectorAll('article:not([data-pb-seen])')) {
         // hlavička se jménem ještě není – příspěvek se zkontroluje při další změně
@@ -193,12 +196,28 @@
           if (el.childElementCount !== 0 || el.closest('[data-testid="tweetText"]')) continue;
           if (LABEL.test(el.textContent.trim())) { ad = true; break; }
         }
-        if (!ad) continue;
+        if (!ad) {
+          // prvních pár příspěvků bez času vypsat – ukáže, jak teď vypadá hlavička reklamy
+          if (!art.querySelector("time") && logged < 8) {
+            logged++;
+            const head = art.querySelector('[data-testid="User-Name"]');
+            const row = head && head.parentElement && head.parentElement.parentElement ? head.parentElement.parentElement : art;
+            const texts = [];
+            for (const el of row.querySelectorAll("*")) {
+              if (el.childElementCount === 0 && el.textContent.trim()) texts.push(el.tagName.toLowerCase() + ":" + el.textContent.trim().slice(0, 30));
+              if (texts.length > 12) break;
+            }
+            xlog("příspěvek bez času, nepoznán: " + texts.join(" | "));
+          }
+          continue;
+        }
         const inner = cell && cell.firstElementChild ? cell.firstElementChild : art;
         inner.style.setProperty("display", "none", "important");
+        xlog("reklama schována (" + (cell ? "buňka" : "příspěvek") + ")");
       }
     };
     const start = () => {
+      setTimeout(() => xlog("běží na " + location.pathname + ", příspěvků: " + document.querySelectorAll("article").length), 4000);
       scan(document);
       new MutationObserver(() => scan(document)).observe(document.body || document.documentElement, { childList: true, subtree: true });
     };

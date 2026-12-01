@@ -22,11 +22,19 @@ function connect() {
 }
 connect();
 
+const queue = [];
 function send(msg) {
   if (port) {
-    try { port.postMessage(msg); } catch (e) {}
+    try { port.postMessage(msg); return; } catch (e) {}
   }
+  if (msg.event === "xlog" && queue.length < 50) queue.push(msg);
 }
+setInterval(() => {
+  while (port && queue.length) send(queue.shift());
+}, 1000);
+
+function xlog(text) { send({ event: "xlog", text: "[pozadí] " + text }); }
+xlog("pomocník spuštěn");
 
 // ------------------------------------------------------------------ X / Twitter
 
@@ -38,11 +46,12 @@ function promoted(e) {
   return !!(ic && (ic.promotedMetadata || ic.promoted_metadata));
 }
 
+let pruned = 0;
 function prune(o, depth) {
   if (!o || typeof o !== "object" || depth > 60) return;
   if (Array.isArray(o)) {
     for (let i = o.length - 1; i >= 0; i--) {
-      if (promoted(o[i])) o.splice(i, 1);
+      if (promoted(o[i])) { o.splice(i, 1); pruned++; }
       else prune(o[i], depth + 1);
     }
     return;
@@ -65,6 +74,7 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
   try {
     filter = browser.webRequest.filterResponseData(details.requestId);
   } catch (e) {
+    xlog("nejde číst odpověď: " + e);
     return;
   }
   const chunks = [];
@@ -72,15 +82,24 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
   filter.onerror = () => {};
   filter.onstop = () => {
     let out = null;
+    const path = details.url.replace(/^https?:\/\/[^/]+/, "").split("?")[0].slice(0, 70);
     try {
       const bytes = concat(chunks);
       const text = new TextDecoder("utf-8").decode(bytes);
-      if (text.indexOf("promotedMetadata") >= 0 || text.indexOf("promoted-tweet") >= 0 || text.indexOf("promoted_metadata") >= 0) {
+      const marked = text.indexOf("promotedMetadata") >= 0 || text.indexOf("promoted-tweet") >= 0 || text.indexOf("promoted_metadata") >= 0;
+      if (marked) {
         const json = JSON.parse(text);
+        pruned = 0;
         prune(json, 0);
         out = new TextEncoder().encode(JSON.stringify(json));
+        xlog(path + " – značka reklamy ano, vyříznuto " + pruned);
+      } else if (/timeline|Timeline|HomeLatest|graphql/.test(path)) {
+        // reklama může přijít i bez známé značky – ukázat, jaké klíče s „promot“ v odpovědi jsou
+        const m = text.match(/"[A-Za-z_]*[Pp]romot[A-Za-z_]*"/g);
+        xlog(path + " – " + Math.round(bytes.length / 1024) + " kB, bez známé značky" + (m ? ", klíče: " + Array.from(new Set(m)).slice(0, 5).join(" ") : ""));
       }
     } catch (e) {
+      xlog(path + " – chyba: " + e);
       out = null;
     }
     try {

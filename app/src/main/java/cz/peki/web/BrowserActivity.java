@@ -1204,6 +1204,7 @@ public class BrowserActivity extends Activity {
         sheetRow(items, R.drawable.ic_history, "Historie", sheet, 4);
         if (page) sheetRow(items, R.drawable.ic_format_size, "Velikost písma", sheet, 23);
         if (page) sheetRow(items, R.drawable.ic_translate, current.translated ? "Původní stránka" : "Přeložit stránku", sheet, 30);
+        if (page && isX(current.pageHost)) sheetRow(items, R.drawable.ic_list_alt, "Reklamy na X – záznam", sheet, 31);
         items.setPadding(0, dp(6), 0, dp(6));
         card.addView(items, new LinearLayout.LayoutParams(-1, -2));
 
@@ -1457,6 +1458,9 @@ public class BrowserActivity extends Activity {
                 return true;
             case 30:
                 translate(current);
+                return true;
+            case 31:
+                showXLog();
                 return true;
             case 28:
                 print(current);
@@ -1726,6 +1730,35 @@ public class BrowserActivity extends Activity {
         String head = link != null ? link : src;
         if (head != null) b.setTitle(displayUrl(head));
         b.show();
+    }
+
+    private static boolean isX(String host) {
+        return host != null && (host.equals("x.com") || host.endsWith(".x.com")
+                || host.equals("twitter.com") || host.endsWith(".twitter.com"));
+    }
+
+    /** Diagnostika: co pomocník na X viděl a co s reklamami udělal. */
+    private void showXLog() {
+        String text = Helper.xlogText();
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextIsSelectable(true);
+        tv.setTextSize(12);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setPadding(dp(16), dp(8), dp(16), dp(8));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Reklamy na X – záznam")
+                .setView(sv)
+                .setPositiveButton("Kopírovat", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("záznam", text));
+                    Toast.makeText(this, "Zkopírováno", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Vymazat", (d, w) -> Helper.xlogClear())
+                .setNegativeButton("Zavřít", null)
+                .show();
     }
 
     private void copy(String text) {
