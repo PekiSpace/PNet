@@ -3,8 +3,8 @@ plugins {
 }
 
 /** PNet Lite – lehký prohlížeč nad systémovým WebView (bez Gecka). */
-val appVersionCode = 5
-val appVersionName = "1.4"
+val appVersionCode = 6
+val appVersionName = "1.5"
 
 the<BasePluginExtension>().archivesName.set("PNet-Lite-$appVersionName")
 
@@ -54,4 +54,6 @@ android {
 dependencies {
     // skripty vkládané před načtením stránky (No ads X, schované prvky)
     implementation("androidx.webkit:webkit:1.12.1")
+    // čtení QR kódů v telefonu (Apache 2.0)
+    implementation("com.google.zxing:core:3.5.3")
 }

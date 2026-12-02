@@ -3,8 +3,8 @@ plugins {
 }
 
 /** PNet nad GeckoView (jádro Firefoxu) s přibaleným uBlock Origin. */
-val appVersionCode = 50
-val appVersionName = "0.50"
+val appVersionCode = 51
+val appVersionName = "0.51"
 
 the<BasePluginExtension>().archivesName.set("PNet-$appVersionName")
 
@@ -59,4 +59,6 @@ android {
 
 dependencies {
     implementation("org.mozilla.geckoview:geckoview:161.0.20261118180411")
+    // čtení QR kódů v telefonu (Apache 2.0)
+    implementation("com.google.zxing:core:3.5.3")
 }

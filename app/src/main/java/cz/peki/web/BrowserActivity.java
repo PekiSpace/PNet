@@ -68,6 +68,8 @@ public class BrowserActivity extends Activity {
     private static final String HOME = "about:blank";
     private static final int REQ_FILE = 1;
     private static final int REQ_HISTORY = 2;
+    private static final int REQ_QR = 41;
+    private ImageView qrButton;
     private static final int REQ_BOOKMARKS = 3;
     private static final int REQ_DOWNLOADS = 5;
 
@@ -289,6 +291,7 @@ public class BrowserActivity extends Activity {
             return false;
         });
         urlField.setOnFocusChangeListener((v, has) -> {
+            if (qrButton != null) qrButton.setVisibility(has ? View.VISIBLE : View.GONE);
             if (has) {
                 urlField.setText(isHome(current) ? "" : current.url());
                 urlField.selectAll();
@@ -306,6 +309,11 @@ public class BrowserActivity extends Activity {
         });
         urlField.setOnTouchListener(this::onUrlTouch);
         urlRow.addView(urlField, new LinearLayout.LayoutParams(0, -2, 1f));
+        // čtečka QR kódů – jen při psaní adresy
+        qrButton = icon(R.drawable.ic_qr, Ui.TEXT);
+        qrButton.setVisibility(View.GONE);
+        qrButton.setOnClickListener(v -> startActivityForResult(new Intent(this, QrActivity.class), REQ_QR));
+        urlRow.addView(qrButton, new LinearLayout.LayoutParams(dp(44), dp(40)));
 
         tabsButton = Ui.text(this, "1", 13, Ui.TEXT);
         tabsButton.setGravity(Gravity.CENTER);
@@ -3583,6 +3591,14 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_QR) {
+            String text = res == RESULT_OK && data != null ? data.getStringExtra("text") : null;
+            if (text != null && !text.trim().isEmpty()) {
+                urlField.clearFocus();
+                go(text.trim());
+            }
+            return;
+        }
         if (req == REQ_FILE) {
             GeckoSession.PromptDelegate.FilePrompt p = filePrompt;
             GeckoResult<GeckoSession.PromptDelegate.PromptResponse> r = fileResult;

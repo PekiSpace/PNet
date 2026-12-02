@@ -96,6 +96,8 @@ public class SettingsActivity extends Activity {
         toggle(c, "JavaScript", Prefs.js(this), v -> prefs.edit().putBoolean(Prefs.JS, v).apply());
         toggle(c, "Cookies třetích stran", Prefs.thirdCookies(this), v -> prefs.edit().putBoolean(Prefs.THIRD_COOKIES, v).apply());
         toggle(c, "Ukládat historii", Prefs.history(this), v -> prefs.edit().putBoolean(Prefs.HISTORY, v).apply());
+        toggle(c, "Obnovit panely po spuštění", Prefs.restoreTabs(this), v -> prefs.edit().putBoolean(Prefs.RESTORE, v).apply());
+        toggle(c, "Obnovit stránku tažením dolů", Prefs.pullRefresh(this), v -> prefs.edit().putBoolean(Prefs.PULL, v).apply());
         toggle(c, "Tmavé stránky (vynutit)", Prefs.dark(this), v -> prefs.edit().putBoolean(Prefs.DARK, v).apply());
         note(c, "Světlé weby WebView ztmaví samo; weby s vlastním tmavým režimem použijí ten.");
         label(c, "Velikost písma");
@@ -125,6 +127,18 @@ public class SettingsActivity extends Activity {
             startActivityForResult(i, REQ_BOOKMARKS);
         });
         note(c, "Soubor HTML z exportu záložek ve Firefoxu, Chromu, Edge apod. Složky se zachovají, stejné adresy se nepřidají dvakrát.");
+
+        c = card("Schované prvky");
+        List<String> hh = Sites.hiddenHosts(this);
+        if (hh.isEmpty()) note(c, "Zatím nic. Prvek na stránce schováš v menu → Schovat prvek.");
+        for (String h : hh) {
+            button(c, h + " (" + Sites.hidden(this, h).size() + ") – zobrazit znovu", () -> {
+                Sites.clearHidden(this, h);
+                toast("Prvky na " + h + " se zase zobrazí");
+                recreate();
+            });
+        }
+        note(c, "Nastavení jednoho webu (písmo, verze pro počítač, blokování, schované prvky, cookies) najdeš v menu klepnutím na název webu.");
 
         c = card("Oprávnění webů");
         note(c, "Kameru, mikrofon a polohu dostane web jen na svou žádost a s tvým povolením. Volba se pamatuje pro každý web zvlášť.");

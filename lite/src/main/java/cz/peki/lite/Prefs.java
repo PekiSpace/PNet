@@ -15,6 +15,8 @@ final class Prefs {
     static final String THIRD_COOKIES = "third_cookies";
     static final String TEXT_ZOOM = "text_zoom";
     static final String DARK = "dark";
+    static final String RESTORE = "restore_tabs";
+    static final String PULL = "pull_refresh";
 
     /** klíč, název, adresa hledání (%s = dotaz) */
     static final String[][] ENGINES = {
@@ -64,6 +66,14 @@ final class Prefs {
 
     static boolean thirdCookies(Context c) {
         return of(c).getBoolean(THIRD_COOKIES, false);
+    }
+
+    static boolean restoreTabs(Context c) {
+        return of(c).getBoolean(RESTORE, true);
+    }
+
+    static boolean pullRefresh(Context c) {
+        return of(c).getBoolean(PULL, true);
     }
 
     static boolean dark(Context c) {

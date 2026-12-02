@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
     private static final String HOME = "about:blank";
     private static final int REQ_FILE = 1;
     private static final int REQ_PERM = 2;
+    private static final int REQ_QR = 3;
     private static final String DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static final Set<String> X_ORIGINS = new HashSet<>(java.util.Arrays.asList(
@@ -83,7 +84,7 @@ public class MainActivity extends Activity {
         String title = "";
         volatile String pageUrl = HOME;    // čte se i z vlákna WebView (blokování)
         int progress = 100;
-        boolean desktop, external, fromHome;
+        boolean desktop, external, fromHome, pending;   // pending = obnovený panel, načte se až při zobrazení
         Tab parent;
         ScriptHandler xads;
         Bitmap thumb;
@@ -112,7 +113,8 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback customCallback;
     private ValueCallback<Uri[]> fileCallback;
     private Dialog popup;
-    private String xadsScript;
+    private String xadsScript, pickerScript;
+    private ImageView qrButton, pullIcon;
     private AlertDialog permDialog;
     private Runnable afterPerm;     // co udělat po systémovém dotazu na oprávnění
     private FrameLayout tabsOverlay;
@@ -131,7 +133,56 @@ public class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
-        if (!handleIntent(getIntent())) switchTo(newTab(HOME));
+        boolean restored = restoreTabs();
+        if (!handleIntent(getIntent()) && !restored) switchTo(newTab(HOME));
+    }
+
+    // ------------------------------------------------------------------ obnovení panelů po restartu
+
+    private java.io.File tabsFile() {
+        return new java.io.File(getFilesDir(), "tabs.json");
+    }
+
+    private void saveTabs() {
+        if (!Prefs.restoreTabs(this)) {
+            tabsFile().delete();
+            return;
+        }
+        try {
+            org.json.JSONArray a = new org.json.JSONArray();
+            for (Tab t : tabs) {
+                if (t.url == null || t.url.isEmpty()) continue;
+                a.put(new org.json.JSONObject().put("url", t.url).put("title", t.title).put("desktop", t.desktop)
+                        .put("current", t == current));
+            }
+            java.nio.file.Files.write(tabsFile().toPath(), a.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Panely z minula – stránky se načtou až při zobrazení panelu. */
+    private boolean restoreTabs() {
+        if (!Prefs.restoreTabs(this) || !tabsFile().exists()) return false;
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(new String(java.nio.file.Files.readAllBytes(tabsFile().toPath()), StandardCharsets.UTF_8));
+            Tab cur = null;
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.getJSONObject(i);
+                Tab t = new Tab();
+                t.url = o.optString("url", HOME);
+                t.title = o.optString("title");
+                t.desktop = o.optBoolean("desktop");
+                t.web = makeWeb(t);
+                t.pending = !t.home();
+                tabs.add(t);
+                if (o.optBoolean("current")) cur = t;
+            }
+            if (tabs.isEmpty()) return false;
+            switchTo(cur != null ? cur : tabs.get(tabs.size() - 1));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @Override
@@ -145,6 +196,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        saveTabs();
         for (Tab t : tabs) if (t.web != null && t != current) t.web.onPause();
         CookieManager.getInstance().flush();
     }
@@ -237,6 +289,7 @@ public class MainActivity extends Activity {
             return true;
         });
         urlField.setOnFocusChangeListener((v, has) -> {
+            if (qrButton != null) qrButton.setVisibility(has ? View.VISIBLE : View.GONE);
             if (has) {
                 urlField.setText(current == null || current.home() ? "" : current.url);
                 urlField.selectAll();
@@ -256,6 +309,14 @@ public class MainActivity extends Activity {
         });
         urlField.setOnTouchListener(this::onUrlTouch);
         urlRow.addView(urlField, new LinearLayout.LayoutParams(0, -2, 1f));
+        // čtečka QR kódů – jen při psaní adresy
+        qrButton = new ImageView(this);
+        qrButton.setImageResource(R.drawable.ic_qr);
+        qrButton.setColorFilter(Ui.TEXT);
+        qrButton.setPadding(dp(10), dp(10), dp(10), dp(10));
+        qrButton.setVisibility(View.GONE);
+        qrButton.setOnClickListener(v -> startActivityForResult(new Intent(this, QrActivity.class), REQ_QR));
+        urlRow.addView(qrButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         tabsCount = Ui.text(this, "1", 14, Ui.TEXT);
         tabsCount.setGravity(Gravity.CENTER);
@@ -363,6 +424,18 @@ public class MainActivity extends Activity {
         tabsOverlay.setClickable(true);
         frame.addView(tabsOverlay, new FrameLayout.LayoutParams(-1, -1));
 
+        // obnovení tažením dolů – kolečko nahoře
+        pullIcon = new ImageView(this);
+        pullIcon.setImageResource(R.drawable.ic_refresh);
+        pullIcon.setColorFilter(Ui.TEXT);
+        pullIcon.setPadding(dp(9), dp(9), dp(9), dp(9));
+        pullIcon.setBackground(Ui.edged(this, Ui.RAL7021, dp(22)));
+        pullIcon.setAlpha(0f);
+        pullIcon.setTranslationY(-dp(60));
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        plp.topMargin = dp(8);
+        frame.addView(pullIcon, plp);
+
         // video přes celou obrazovku
         fullHolder = new FrameLayout(this);
         fullHolder.setBackgroundColor(0xFF000000);
@@ -441,6 +514,10 @@ public class MainActivity extends Activity {
         current = t;
         if (t.web.getParent() == null) webHolder.addView(t.web, 0, new FrameLayout.LayoutParams(-1, -1));
         t.web.onResume();
+        if (t.pending) {
+            t.pending = false;
+            t.web.loadUrl(t.url);
+        }
         closeFind();
         mediaView = isMediaUrl(t.url);
         applyBarVisibility();
@@ -511,9 +588,50 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ WebView
 
-    @SuppressLint("SetJavaScriptEnabled")
+    /** WebView, které pozná přetažení nad horní okraj celé stránky (obnovení tažením dolů). */
+    private static final class LiteWebView extends WebView {
+        boolean atTop = true;
+
+        LiteWebView(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onOverScrolled(int x, int y, boolean clampedX, boolean clampedY) {
+            super.onOverScrolled(x, y, clampedX, clampedY);
+            atTop = y <= 0 && clampedY;
+        }
+
+        @Override
+        protected void onScrollChanged(int l, int t, int ol, int ot) {
+            super.onScrollChanged(l, t, ol, ot);
+            if (t > 0) atTop = false;
+        }
+    }
+
+    /** Most pro výběr prvku ke schování (picker.js); web smí jen schovat svoje vlastní prvky. */
+    private final class Bridge {
+        private final Tab tab;
+
+        Bridge(Tab t) {
+            tab = t;
+        }
+
+        @android.webkit.JavascriptInterface
+        public void hide(String selector) {
+            main.post(() -> {
+                String host = Uri.parse(tab.url).getHost();
+                if (host == null || selector == null || selector.isEmpty() || selector.length() > 500) return;
+                Sites.addHidden(MainActivity.this, host, selector);
+                toast("Prvek schován – pravidlo platí pro " + host);
+            });
+        }
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private WebView makeWeb(Tab t) {
-        WebView w = new WebView(this);
+        LiteWebView w = new LiteWebView(this);
+        w.addJavascriptInterface(new Bridge(t), "PNetLite");
         w.setBackgroundColor(0xFFFFFFFF);
         applySettings(t, w);
         // rolování celé stránky: návrat úplně nahoru lištu vrátí
@@ -521,18 +639,52 @@ public class MainActivity extends Activity {
             if (t == current && y <= 0) onPageScroll(0, 0);
         });
         // směr podle tahu prstem – funguje i na webech, které rolují vnitřní prvek (scrollY zůstává 0)
-        float[] lastY = {0};
+        float[] lastY = {0, 0};      // poslední Y, začátek tahu za horní okraj
+        boolean[] pulling = {false};
         w.setOnTouchListener((v, ev) -> {
             switch (ev.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
                     lastY[0] = ev.getY();
+                    pulling[0] = false;
                     break;
                 case android.view.MotionEvent.ACTION_MOVE: {
                     float dy = lastY[0] - ev.getY();
                     lastY[0] = ev.getY();
                     if (t == current && ev.getPointerCount() == 1) onPageScroll(1, Math.round(dy));
+                    // obnovení tažením dolů: jen když je celá stránka nahoře a táhne se dál dolů
+                    if (Prefs.pullRefresh(this) && w.atTop && w.getScrollY() == 0 && dy < 0 && !pulling[0]) {
+                        pulling[0] = true;
+                        lastY[1] = ev.getY();
+                    }
+                    if (pulling[0]) {
+                        float d = ev.getY() - lastY[1];
+                        if (d < 0 || w.getScrollY() > 0) {
+                            pulling[0] = false;
+                            pullIcon.animate().translationY(-dp(60)).alpha(0f).setDuration(120);
+                        } else {
+                            float shown = Math.min(d / 2, dp(110));
+                            pullIcon.setTranslationY(shown - dp(48));
+                            pullIcon.setAlpha(Math.min(1f, shown / dp(70)));
+                            pullIcon.setRotation(shown * 3);
+                        }
+                    }
                     break;
                 }
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    if (pulling[0]) {
+                        pulling[0] = false;
+                        boolean go = ev.getActionMasked() == android.view.MotionEvent.ACTION_UP
+                                && pullIcon.getTranslationY() + dp(48) >= dp(70);
+                        if (go) {
+                            pullIcon.animate().rotationBy(360).setDuration(400)
+                                    .withEndAction(() -> pullIcon.animate().translationY(-dp(60)).alpha(0f).setDuration(150));
+                            w.reload();
+                        } else {
+                            pullIcon.animate().translationY(-dp(60)).alpha(0f).setDuration(150);
+                        }
+                    }
+                    break;
             }
             return false;
         });
@@ -551,6 +703,8 @@ public class MainActivity extends Activity {
                 t.pageUrl = url;
                 t.progress = 0;
                 if (t.xads == null && Prefs.xads(MainActivity.this) && isX(url)) view.evaluateJavascript(xads(), null);
+                applySite(t, url);
+                injectHidden(view, url);
                 if (t == current) {
                     progress.setVisibility(t.home() ? View.GONE : View.VISIBLE);
                     showUrl();
@@ -565,7 +719,13 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                injectHidden(view, url);
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                injectHidden(view, url);
                 t.progress = 100;
                 if (t == current) {
                     progress.setVisibility(View.GONE);
@@ -598,6 +758,7 @@ public class MainActivity extends Activity {
                     page = Uri.parse(t.pageUrl);
                 } catch (Exception ignored) {
                 }
+                if (page != null && page.getHost() != null && Sites.noBlock(MainActivity.this, page.getHost())) return null;
                 return AdBlock.get(MainActivity.this).check(req.getUrl(), page);
             }
         });
@@ -721,7 +882,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSafeBrowsingEnabled(false);
-        s.setTextZoom(Prefs.textZoom(this));
+        s.setTextZoom(Sites.zoom(this, t.url == null ? null : Uri.parse(t.url).getHost()));
         // vynucené tmavé stránky (WebView je ztmaví samo, weby s vlastním tmavým režimem použijí ten)
         boolean dark = Prefs.dark(this);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
@@ -730,7 +891,7 @@ public class MainActivity extends Activity {
             androidx.webkit.WebSettingsCompat.setForceDark(s, dark ? androidx.webkit.WebSettingsCompat.FORCE_DARK_ON
                     : androidx.webkit.WebSettingsCompat.FORCE_DARK_OFF);
         }
-        s.setUserAgentString(t.desktop ? DESKTOP_UA : null);
+        s.setUserAgentString(wantsDesktop(t, t.url) ? DESKTOP_UA : null);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, Prefs.thirdCookies(this));
         // No ads X zapnuto / vypnuto v nastavení
         if (t.xads != null && !Prefs.xads(this)) {
@@ -742,6 +903,51 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    private boolean wantsDesktop(Tab t, String url) {
+        String host = url == null ? null : Uri.parse(url).getHost();
+        return t.desktop || (host != null && Sites.desktop(this, host));
+    }
+
+    /** Nastavení webu při začátku načítání: písmo; verze pro počítač (při změně stránku načte znovu). */
+    private void applySite(Tab t, String url) {
+        String host = Uri.parse(url).getHost();
+        WebSettings s = t.web.getSettings();
+        s.setTextZoom(Sites.zoom(this, host));
+        boolean desk = wantsDesktop(t, url);
+        boolean isDesk = DESKTOP_UA.equals(s.getUserAgentString());
+        if (desk != isDesk) {
+            s.setUserAgentString(desk ? DESKTOP_UA : null);
+            t.web.stopLoading();
+            t.web.loadUrl(url);
+        }
+    }
+
+    /** Schované prvky webu jako styl (vloží se znovu na začátku, po vykreslení i na konci načítání). */
+    private void injectHidden(WebView view, String url) {
+        String host = url == null ? null : Uri.parse(url).getHost();
+        if (host == null) return;
+        String css = Sites.hiddenCss(this, host);
+        if (css.isEmpty()) return;
+        String js = "(function(){var id='pnet-hidden';var s=document.getElementById(id);if(!s){s=document.createElement('style');s.id=id;"
+                + "(document.head||document.documentElement).appendChild(s);}s.textContent=" + org.json.JSONObject.quote(css) + ";})();";
+        view.evaluateJavascript(js, null);
+    }
+
+    private String picker() {
+        if (pickerScript == null) {
+            try (InputStream in = getAssets().open("picker.js")) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                pickerScript = out.toString(StandardCharsets.UTF_8.name());
+            } catch (Exception e) {
+                pickerScript = "";
+            }
+        }
+        return pickerScript;
     }
 
     private String xads() {
@@ -1081,6 +1287,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_QR) {
+            String text = res == RESULT_OK && data != null ? data.getStringExtra("text") : null;
+            if (text != null && !text.trim().isEmpty()) go(text.trim());
+            return;
+        }
         if (req == REQ_FILE && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
             fileCallback = null;
@@ -1505,6 +1716,7 @@ public class MainActivity extends Activity {
             current.web.reload();
         });
         if (page) row(card, R.drawable.ic_add_to_home_screen, "Přidat na plochu", () -> addToHome(current));
+        if (page) row(card, R.drawable.ic_block, "Schovat prvek", () -> current.web.evaluateJavascript(picker(), null));
         if (page) row(card, R.drawable.ic_format_size, "Velikost písma", this::textSizeDialog);
         if (page) row(card, R.drawable.ic_translate, isTranslated(current.url) ? "Původní stránka" : "Přeložit stránku",
                 () -> translate(current));
@@ -1519,8 +1731,12 @@ public class MainActivity extends Activity {
             head.setGravity(Gravity.CENTER_VERTICAL);
             head.setPadding(dp(20), dp(2), dp(8), dp(2));
             String host = Uri.parse(current.url).getHost();
-            TextView name = Ui.line(this, host != null ? displayUrl(host) : current.title, 17, Ui.TEXT_DIM);
+            TextView name = Ui.line(this, (host != null ? displayUrl(host) : current.title) + "  ›", 17, Ui.TEXT_DIM);
             name.setPadding(0, dp(10), 0, dp(10));
+            if (host != null) name.setOnClickListener(v -> {
+                if (popup != null) popup.dismiss();
+                siteSettings(current, host);
+            });
             head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
             boolean fav = Store.get(this).isBookmark(current.url);
             head.addView(icon(fav ? R.drawable.ic_star_fill : R.drawable.ic_star, () -> {
@@ -1553,6 +1769,89 @@ public class MainActivity extends Activity {
         sheet(box);
     }
 
+    /** Nastavení jednoho webu: písmo, verze pro počítač, blokování, schované prvky, cookies. */
+    private void siteSettings(Tab t, String host) {
+        LinearLayout c = card();
+        c.setPadding(dp(16), dp(12), dp(16), dp(14));
+        c.addView(Ui.text(this, displayUrl(host), 17, Ui.TEXT));
+
+        int global = Prefs.textZoom(this);
+        int site = Prefs.of(this).getInt("site:" + host + ":zoom", 0);
+        TextView zv = Ui.text(this, "", 14, Ui.TEXT_DIM);
+        zv.setPadding(0, dp(12), 0, 0);
+        c.addView(zv);
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(11);     // 0 = podle nastavení, 1..11 = 80..130 %
+        bar.setProgress(site == 0 ? 0 : (site - 80) / 5 + 1);
+        bar.setProgressTintList(ColorStateList.valueOf(Ui.TEXT));
+        bar.setThumbTintList(ColorStateList.valueOf(Ui.TEXT));
+        Runnable label = () -> zv.setText(bar.getProgress() == 0 ? "Velikost písma: podle nastavení (" + global + " %)"
+                : "Velikost písma: " + (80 + (bar.getProgress() - 1) * 5) + " %");
+        label.run();
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar b, int p, boolean user) {
+                label.run();
+                Sites.setZoom(MainActivity.this, host, p == 0 ? 0 : 80 + (p - 1) * 5);
+                t.web.getSettings().setTextZoom(Sites.zoom(MainActivity.this, host));
+            }
+
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+        });
+        c.addView(bar, new LinearLayout.LayoutParams(-1, dp(44)));
+
+        c.addView(siteSwitch("Verze pro počítač", Sites.desktop(this, host), v -> {
+            Sites.setDesktop(this, host, v);
+            applySite(t, t.url);
+        }));
+        c.addView(siteSwitch("Blokovat reklamy", !Sites.noBlock(this, host), v -> {
+            Sites.setNoBlock(this, host, !v);
+            t.web.reload();
+        }));
+        int hidden = Sites.hidden(this, host).size();
+        if (hidden > 0) {
+            c.addView(siteButton("Zobrazit schované prvky (" + hidden + ")", () -> {
+                Sites.clearHidden(this, host);
+                t.web.reload();
+                toast("Schované prvky jsou zpět");
+            }));
+        }
+        c.addView(siteButton("Smazat cookies webu", () -> {
+            Sites.clearCookies(t.url);
+            toast("Cookies webu smazány");
+        }));
+        sheet(c);
+    }
+
+    private android.widget.Switch siteSwitch(String text, boolean on, OnBool cb) {
+        android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setText(text);
+        sw.setTextSize(15);
+        sw.setTextColor(Ui.TEXT);
+        sw.setChecked(on);
+        sw.setPadding(0, dp(8), 0, dp(8));
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new ColorStateList(st, new int[]{Ui.TEXT, Ui.SWITCH_OFF_THUMB}));
+        sw.setTrackTintList(new ColorStateList(st, new int[]{0xFF9EA3A8, Ui.SWITCH_OFF_TRACK}));
+        sw.setOnCheckedChangeListener((b, v) -> cb.set(v));
+        return sw;
+    }
+
+    private TextView siteButton(String text, Runnable r) {
+        TextView b = Ui.text(this, text, 15, Ui.TEXT);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(Ui.edged(this, Ui.RAL7015, dp(14)));
+        b.setOnClickListener(v -> {
+            if (popup != null) popup.dismiss();
+            r.run();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(46));
+        lp.topMargin = dp(8);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
     /** Velikost písma pro všechny weby: 80–130 %, po 5 %. */
     private void textSizeDialog() {
         LinearLayout c = new LinearLayout(this);
@@ -1572,7 +1871,7 @@ public class MainActivity extends Activity {
                 int z = 80 + p * 5;
                 val.setText(z + " %");
                 Prefs.of(MainActivity.this).edit().putInt(Prefs.TEXT_ZOOM, z).apply();
-                for (Tab t : tabs) t.web.getSettings().setTextZoom(z);
+                for (Tab t : tabs) t.web.getSettings().setTextZoom(Sites.zoom(MainActivity.this, Uri.parse(t.url).getHost()));
             }
 
             @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
