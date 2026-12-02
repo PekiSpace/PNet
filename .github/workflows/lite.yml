@@ -1,0 +1,59 @@
+# PNet Lite (WebView) – APK do Releases (tag lite-vX) na commit s „[lite]“ ve zprávě nebo ručně.
+name: Build PNet Lite
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[lite]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Sestavení
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :lite:assembleRelease
+
+      - name: Kontrola oprávnění (jen INTERNET)
+        run: |
+          AAPT2=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt2
+          APK=$(ls lite/build/outputs/apk/release/*.apk | head -1)
+          echo "== $APK ($(du -h "$APK" | cut -f1))"
+          "$AAPT2" dump permissions "$APK" | tee perms.txt
+          EXTRA=$(grep -oP "uses-permission: name='\K[^']+" perms.txt | grep -vx "android.permission.INTERNET" || true)
+          if [ -n "$EXTRA" ]; then
+            echo "::error::PNet Lite obsahuje nečekaná oprávnění: $EXTRA"
+            exit 1
+          fi
+
+      - name: Vydání
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(grep -oP 'appVersionName = "\K[^"]+' lite/build.gradle.kts)
+          cp "$(ls lite/build/outputs/apk/release/*.apk | head -1)" "PNet-Lite-$VER.apk"
+          TAG="lite-v$VER"
+          for i in 1 2 3 4; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "PNet-Lite-$VER.apk" --clobber && gh release edit "$TAG" --draft=false && exit 0
+            else
+              gh release create "$TAG" "PNet-Lite-$VER.apk" --title "PNet Lite $VER" --latest=false --notes "Sestaveno z ${GITHUB_SHA::7}." && exit 0
+            fi
+            sleep 20
+          done
+          exit 1

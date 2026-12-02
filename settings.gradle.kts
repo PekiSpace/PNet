@@ -11,4 +11,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "PNet"
-include(":app")
+include(":app", ":lite")

@@ -1,0 +1,300 @@
+package cz.peki.lite;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.webkit.CookieManager;
+import android.webkit.WebStorage;
+import android.webkit.WebView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Nastavení PNet Lite – stejný vzhled jako PNet (RAL 7015 / 7021, jemný tmavší okraj). */
+public class SettingsActivity extends Activity {
+    private static final int REQ_HOSTS = 1;
+    private SharedPreferences prefs;
+    private LinearLayout col;
+    private TextView blockInfo;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = Prefs.of(this);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.RAL7015);
+        col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(12), dp(16), dp(24));
+        scroll.addView(col);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, 0, 0, dp(12));
+        TextView back = Ui.text(this, "‹", 30, Ui.TEXT);
+        back.setGravity(Gravity.CENTER);
+        back.setBackground(Ui.edged(this, Ui.RAL7021, dp(22)));
+        back.setOnClickListener(v -> finish());
+        head.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView title = Ui.text(this, "Nastavení", 24, Ui.TEXT);
+        title.setPadding(dp(14), 0, 0, 0);
+        head.addView(title);
+        col.addView(head);
+
+        LinearLayout c = card("Vyhledávač");
+        List<String[]> eng = new ArrayList<>();
+        for (String[] e : Prefs.ENGINES) eng.add(new String[]{e[0], e[1]});
+        chips(c, eng, Prefs.searchKey(this), v -> prefs.edit().putString(Prefs.SEARCH, v).apply());
+
+        c = card("Lišta");
+        List<String[]> modes = new ArrayList<>();
+        modes.add(new String[]{"fixed", "Pevná"});
+        modes.add(new String[]{"auto", "Automatická"});
+        modes.add(new String[]{"button", "Tlačítkem"});
+        chips(c, modes, Prefs.barMode(this), v -> prefs.edit().putString(Prefs.BAR_MODE, v).apply());
+        note(c, "Automatická se schová při rolování dolů a vrátí nahoru. Tlačítkem: schová se při každém rolování a vyvoláš ji malým tlačítkem vpravo dole.");
+
+        c = card("Blokování");
+        toggle(c, "Blokovat reklamy a sledování", Prefs.adblock(this), v -> prefs.edit().putBoolean(Prefs.ADBLOCK, v).apply());
+        toggle(c, "Schovat reklamy na X (No ads X)", Prefs.xads(this), v -> prefs.edit().putBoolean(Prefs.XADS, v).apply());
+        blockInfo = Ui.text(this, "", 13, Ui.TEXT_DIM);
+        blockInfo.setPadding(0, dp(6), 0, dp(6));
+        c.addView(blockInfo);
+        updateBlockInfo();
+        button(c, "Načíst vlastní seznam (hosts)", () -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            startActivityForResult(i, REQ_HOSTS);
+        });
+        button(c, "Smazat vlastní seznam", () -> {
+            AdBlock ab = AdBlock.get(this);
+            ab.userFile().delete();
+            ab.reload();
+            updateBlockInfo();
+            toast("Vlastní seznam smazán");
+        });
+        note(c, "Blokuje se podle domén – vestavěný seznam reklamních a sledovacích serverů a k němu tvůj seznam ve formátu hosts nebo jedna doména na řádek. Rozšíření (uBO) WebView neumí.");
+
+        c = card("Stránky");
+        toggle(c, "JavaScript", Prefs.js(this), v -> prefs.edit().putBoolean(Prefs.JS, v).apply());
+        toggle(c, "Cookies třetích stran", Prefs.thirdCookies(this), v -> prefs.edit().putBoolean(Prefs.THIRD_COOKIES, v).apply());
+        toggle(c, "Ukládat historii", Prefs.history(this), v -> prefs.edit().putBoolean(Prefs.HISTORY, v).apply());
+        List<String[]> zoom = new ArrayList<>();
+        zoom.add(new String[]{"90", "90 %"});
+        zoom.add(new String[]{"100", "100 %"});
+        zoom.add(new String[]{"115", "115 %"});
+        zoom.add(new String[]{"130", "130 %"});
+        label(c, "Velikost písma");
+        chips(c, zoom, String.valueOf(Prefs.textZoom(this)), v -> prefs.edit().putInt(Prefs.TEXT_ZOOM, Integer.parseInt(v)).apply());
+
+        c = card("Data");
+        button(c, "Smazat cookies a data webů", () -> {
+            CookieManager.getInstance().removeAllCookies(null);
+            WebStorage.getInstance().deleteAllData();
+            toast("Cookies a data webů smazána");
+        });
+        button(c, "Vymazat mezipaměť", () -> {
+            new WebView(this).clearCache(true);
+            toast("Mezipaměť smazána");
+        });
+        button(c, "Smazat historii", () -> {
+            Store.get(this).clearHistory();
+            toast("Historie smazána");
+        });
+
+        c = card("Výchozí prohlížeč");
+        note(c, "Odkazy z jiných aplikací se pak otevřou v PNet Lite.");
+        button(c, "Nastavit jako výchozí", () -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+            } catch (Exception e) {
+                toast("Otevři Nastavení → Aplikace → Výchozí aplikace");
+            }
+        });
+
+        String ver = "";
+        try {
+            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        String wv = "";
+        try {
+            android.content.pm.PackageInfo p = WebView.getCurrentWebViewPackage();
+            if (p != null) wv = "\nWebView " + p.versionName;
+        } catch (Exception ignored) {
+        }
+        TextView about = Ui.text(this, "PNet Lite " + ver + wv + "\n© 2026\n@pekispace", 14, Ui.TEXT_DIM);
+        about.setGravity(Gravity.CENTER);
+        about.setPadding(0, dp(24), 0, dp(8));
+        col.addView(about);
+
+        setContentView(scroll);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        } else {
+            getWindow().setStatusBarColor(Ui.RAL7015);
+            getWindow().setNavigationBarColor(Ui.RAL7015);
+        }
+    }
+
+    private void updateBlockInfo() {
+        AdBlock ab = AdBlock.get(this);
+        blockInfo.setText("Domén v seznamu: " + ab.size() + (ab.userFile().exists() ? " (i vlastní seznam)" : "")
+                + " · zablokováno od spuštění: " + ab.blocked);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_HOSTS || res != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        AdBlock ab = AdBlock.get(this);
+        File f = ab.userFile();
+        try (InputStream in = getContentResolver().openInputStream(uri); FileOutputStream out = new FileOutputStream(f)) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (Exception e) {
+            toast("Soubor nejde načíst");
+            return;
+        }
+        ab.reload();
+        updateBlockInfo();
+        toast("Seznam načten");
+    }
+
+    // ------------------------------------------------------------------ stavební kameny
+
+    private int dp(float v) {
+        return Ui.dp(this, v);
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    private LinearLayout card(String title) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(Ui.edged(this, Ui.RAL7021, dp(20)));
+        c.setPadding(dp(16), dp(14), dp(16), dp(16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(16);
+        col.addView(c, lp);
+        TextView t = Ui.text(this, title, 17, Ui.TEXT);
+        t.setPadding(0, 0, 0, dp(8));
+        c.addView(t);
+        return c;
+    }
+
+    private void label(LinearLayout c, String s) {
+        TextView t = Ui.text(this, s, 14, Ui.TEXT);
+        t.setPadding(0, dp(12), 0, dp(4));
+        c.addView(t);
+    }
+
+    private void note(LinearLayout c, String s) {
+        TextView t = Ui.text(this, s, 13, Ui.TEXT_DIM);
+        t.setPadding(0, dp(8), 0, 0);
+        c.addView(t);
+    }
+
+    interface OnBool {
+        void set(boolean v);
+    }
+
+    interface OnStr {
+        void set(String v);
+    }
+
+    @SuppressWarnings("UseSwitchCompatOrMaterialCode")
+    private void toggle(LinearLayout c, String text, boolean on, OnBool cb) {
+        Switch sw = new Switch(this);
+        sw.setText(text);
+        sw.setTextSize(15);
+        sw.setTextColor(Ui.TEXT);
+        sw.setChecked(on);
+        sw.setPadding(0, dp(8), 0, dp(8));
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new ColorStateList(states, new int[]{Ui.TEXT, Ui.SWITCH_OFF_THUMB}));
+        sw.setTrackTintList(new ColorStateList(states, new int[]{0xFF9EA3A8, Ui.SWITCH_OFF_TRACK}));
+        sw.setOnCheckedChangeListener((b, v) -> cb.set(v));
+        c.addView(sw);
+    }
+
+    private void button(LinearLayout c, String text, Runnable r) {
+        TextView b = Ui.text(this, text, 15, Ui.TEXT);
+        b.setGravity(Gravity.CENTER);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setBackground(Ui.edged(this, Ui.RAL7015, dp(14)));
+        b.setOnClickListener(v -> r.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(46));
+        lp.topMargin = dp(8);
+        c.addView(b, lp);
+    }
+
+    private void chips(LinearLayout parent, List<String[]> options, String current, OnStr onChange) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        parent.addView(wrap);
+        List<TextView> views = new ArrayList<>();
+        final String[] selected = {current};
+        Runnable paint = () -> {
+            for (TextView v : views) {
+                boolean on = v.getTag().equals(selected[0]);
+                v.setBackground(on ? Ui.edged(this, Ui.RAL7015, dp(18)) : Ui.round(Ui.TILE, dp(18)));
+            }
+        };
+        LinearLayout row = null;
+        for (int i = 0; i < options.size(); i++) {
+            if (i % 3 == 0) {
+                row = new LinearLayout(this);
+                LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
+                rl.topMargin = dp(6);
+                wrap.addView(row, rl);
+            }
+            String[] o = options.get(i);
+            TextView chip = Ui.text(this, o[1], 14, Ui.TEXT);
+            chip.setTag(o[0]);
+            chip.setGravity(Gravity.CENTER);
+            chip.setSingleLine(true);
+            chip.setPadding(dp(8), dp(9), dp(8), dp(9));
+            chip.setOnClickListener(v -> {
+                selected[0] = o[0];
+                paint.run();
+                onChange.set(o[0]);
+            });
+            views.add(chip);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.setMargins(i % 3 == 0 ? 0 : dp(6), 0, 0, 0);
+            row.addView(chip, lp);
+        }
+        if (row != null) for (int k = row.getChildCount(); k < 3; k++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 1, 1f);
+            lp.setMargins(dp(6), 0, 0, 0);
+            row.addView(new View(this), lp);
+        }
+        paint.run();
+    }
+}
