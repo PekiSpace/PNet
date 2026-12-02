@@ -2,7 +2,7 @@
 // (prvky, velikosti, viditelnost, stav obrázků a videí). Nic nikam neposílá.
 (() => {
   "use strict";
-  const log = (s) => { try { PNetLite.log(String(s).slice(0, 600)); } catch (e) {} };
+  const log = (s) => { try { PNetLite.log(String(s).slice(0, 4000)); } catch (e) {} };
   const clip = (s, n) => (s || "").replace(/\s+/g, " ").trim().slice(0, n);
   const desc = (e) => {
     if (!e || !e.tagName) return "?";
@@ -40,6 +40,7 @@
     document.removeEventListener("click", onTap, true);
     tip.remove();
     const x = ev.clientX, y = ev.clientY;
+    log("prohlížeč: " + clip(navigator.userAgent, 200));
     log("=== PROZKOUMÁNO na " + Math.round(x) + "," + Math.round(y) + " (" + location.pathname + ")");
     const stack = document.elementsFromPoint(x, y).slice(0, 6);
     log("pod prstem: " + stack.map(desc).join("  ⟩  "));
@@ -59,9 +60,22 @@
         log("médium " + (++n) + ": " + desc(m));
       }
       if (n === 0) log("v příspěvku není žádný obrázek ani video");
-      let hidden = 0;
-      for (const e of art.querySelectorAll("*")) if (getComputedStyle(e).display === "none") hidden++;
-      log("prvků s display:none v příspěvku: " + hidden);
+      for (const e of art.querySelectorAll("*")) if (getComputedStyle(e).display === "none") log("display:none: " + desc(e) + " · " + clip(e.outerHTML, 160));
+      // co je uvnitř prázdného místa: strom pod prstem (do hloubky, max. 40 prvků)
+      let box = top;
+      while (box && box.parentElement && box.parentElement !== art && box.children.length === 0) box = box.parentElement;
+      const rows = [];
+      const walk = (e, d) => {
+        if (rows.length >= 40) return;
+        const st = e.getAttribute && e.getAttribute("style");
+        const role = e.getAttribute && e.getAttribute("role");
+        rows.push("  ".repeat(d) + desc(e) + (role ? " role=" + role : "") + (st ? " style=" + clip(st, 80) : "")
+          + (e.children.length === 0 && e.textContent.trim() ? " text=" + clip(e.textContent, 40) : ""));
+        for (const c of e.children) walk(c, d + 1);
+      };
+      walk(box, 0);
+      log("strom pod prstem (" + box.querySelectorAll("*").length + " prvků):\n" + rows.join("\n"));
+      log("html: " + clip(box.outerHTML, 500));
     } else {
       log("klepnutí mimo příspěvek");
     }

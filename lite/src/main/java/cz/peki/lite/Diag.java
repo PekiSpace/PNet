@@ -16,7 +16,7 @@ final class Diag {
 
     static synchronized void add(String s) {
         if (s == null || s.isEmpty()) return;
-        if (s.length() > 600) s = s.substring(0, 600);
+        if (s.length() > 4000) s = s.substring(0, 4000);
         lines.addLast(TIME.format(new Date()) + "  " + s);
         while (lines.size() > MAX) lines.removeFirst();
     }
