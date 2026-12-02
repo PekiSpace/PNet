@@ -60,7 +60,25 @@
         log("médium " + (++n) + ": " + desc(m));
       }
       if (n === 0) log("v příspěvku není žádný obrázek ani video");
-      for (const e of art.querySelectorAll("*")) if (getComputedStyle(e).display === "none") log("display:none: " + desc(e) + " · " + clip(e.outerHTML, 160));
+      // odkud se bere display:none – pravidlo PNetu (Schovat prvek), nebo styl X?
+      const source = (e) => {
+        if (e.style && e.style.display === "none") return "inline styl";
+        const hits = [];
+        const scanRules = (rules, sheet) => {
+          for (const r of rules) {
+            if (r.cssRules && !r.selectorText) { try { scanRules(r.cssRules, sheet + " " + clip(r.conditionText || r.media && r.media.mediaText || "", 40)); } catch (x) {} continue; }
+            if (!r.selectorText || !r.style || r.style.display !== "none") continue;
+            try { if (e.matches(r.selectorText)) hits.push(sheet + ": " + clip(r.selectorText, 200)); } catch (x) {}
+          }
+        };
+        for (const sh of document.styleSheets) {
+          const owner = sh.ownerNode && sh.ownerNode.id ? "#" + sh.ownerNode.id : (sh.href ? clip(sh.href, 50) : "style");
+          try { scanRules(sh.cssRules, owner); } catch (x) { }
+        }
+        return hits.length ? hits.join(" | ") : "pravidlo nenalezeno";
+      };
+      for (const e of art.querySelectorAll("*")) if (getComputedStyle(e).display === "none")
+        log("display:none: " + desc(e) + " · ZDROJ: " + source(e) + " · " + clip(e.outerHTML, 160));
       // co je uvnitř prázdného místa: strom pod prstem (do hloubky, max. 40 prvků)
       let box = top;
       while (box && box.parentElement && box.parentElement !== art && box.children.length === 0) box = box.parentElement;

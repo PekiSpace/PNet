@@ -3,8 +3,8 @@ plugins {
 }
 
 /** PNet Lite – lehký prohlížeč nad systémovým WebView (bez Gecka). */
-val appVersionCode = 12
-val appVersionName = "1.11"
+val appVersionCode = 13
+val appVersionName = "1.12"
 
 the<BasePluginExtension>().archivesName.set("PNet-Lite-$appVersionName")
 
