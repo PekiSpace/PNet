@@ -104,12 +104,13 @@ public class MainActivity extends Activity {
     private EditText urlField, findField;
     private TextView tabsCount, findCount;
     private ProgressBar progress;
-    private ImageView navBack, navForward, navReload, navStar, barButton;
+    private ImageView navBack, navShield;
 
     private String barMode = "auto";
     private boolean barHidden, imeUp, mediaView, fullScreen;
     private int scrollAcc;
     private boolean barDragged;
+    private int imeHeight;
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
     private ValueCallback<Uri[]> fileCallback;
@@ -211,9 +212,9 @@ public class MainActivity extends Activity {
     private void loadPrefs() {
         barMode = Prefs.barMode(this);
         if ("fixed".equals(barMode)) showBar();
+        layoutWeb();
         CookieManager.getInstance().setAcceptCookie(true);
         for (Tab t : tabs) applySettings(t);
-        updateBarButton();
     }
 
     private int dp(float v) {
@@ -237,27 +238,29 @@ public class MainActivity extends Activity {
         homeView.setVisibility(View.GONE);
         webHolder.addView(homeView, new FrameLayout.LayoutParams(-1, -1));
 
-        // spodní lišta pluje nad stránkou a zajíždí celá najednou
+        // lišta úplně dole (jako Quetta): stránka končí nad ní, při rolování zajíždí s prstem
         bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setBackgroundColor(Ui.RAL7015);
+        bottomBar.setClickable(true);
         frame.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        bottomBar.animate().setUpdateListener(a -> layoutWeb());
 
         suggestBox = new LinearLayout(this);
         suggestBox.setOrientation(LinearLayout.VERTICAL);
         suggestBox.setBackground(Ui.edged(this, Ui.RAL7021, dp(18)));
         suggestBox.setVisibility(View.GONE);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-        slp.setMargins(dp(8), 0, dp(8), dp(4));
+        slp.setMargins(dp(8), dp(8), dp(8), 0);
         bottomBar.addView(suggestBox, slp);
 
         toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.VERTICAL);
-        toolbar.setPadding(dp(8), dp(6), dp(8), dp(8));
+        toolbar.setPadding(dp(8), dp(6), dp(8), dp(6));
         bottomBar.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout unit = new LinearLayout(this);
         unit.setOrientation(LinearLayout.VERTICAL);
         unit.setBackground(Ui.edged(this, Ui.RAL7021, dp(26)));
-        unit.setPadding(dp(6), dp(6), dp(6), dp(2));
         toolbar.addView(unit, new LinearLayout.LayoutParams(-1, -2));
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -265,32 +268,59 @@ public class MainActivity extends Activity {
         progress.setProgressTintList(ColorStateList.valueOf(Ui.TEXT));
         progress.setProgressBackgroundTintList(ColorStateList.valueOf(0x00000000));
         progress.setVisibility(View.GONE);
-        unit.addView(progress, new LinearLayout.LayoutParams(-1, dp(3)));
+        LinearLayout.LayoutParams plp0 = new LinearLayout.LayoutParams(-1, dp(2));
+        plp0.setMargins(dp(20), dp(2), dp(20), -dp(2));
+        unit.addView(progress, plp0);
 
         LinearLayout urlRow = new LinearLayout(this);
         urlRow.setGravity(Gravity.CENTER_VERTICAL);
-        urlRow.setPadding(0, 0, dp(6), 0);
-        unit.addView(urlRow, new LinearLayout.LayoutParams(-1, -2));
+        urlRow.setPadding(dp(4), 0, dp(4), 0);
+        unit.addView(urlRow, new LinearLayout.LayoutParams(-1, dp(52)));
+
+        navBack = new ImageView(this);
+        navBack.setImageResource(R.drawable.ic_arrow_back);
+        navBack.setColorFilter(Ui.TEXT);
+        navBack.setScaleType(ImageView.ScaleType.CENTER);
+        navBack.setOnClickListener(v -> handleBack());
+        urlRow.addView(navBack, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+        // štít = nastavení webu (písmo, blokování, schované prvky…)
+        navShield = new ImageView(this);
+        navShield.setImageResource(R.drawable.ic_shield);
+        navShield.setColorFilter(Ui.TEXT);
+        navShield.setScaleType(ImageView.ScaleType.CENTER);
+        navShield.setOnClickListener(v -> {
+            if (current == null || current.home()) return;
+            String host = Uri.parse(current.url).getHost();
+            if (host != null) siteSettings(current, host);
+        });
+        urlRow.addView(navShield, new LinearLayout.LayoutParams(dp(44), dp(48)));
 
         urlField = new EditText(this);
         urlField.setSingleLine(true);
-        urlField.setTextSize(15);
+        urlField.setTextSize(17);
         urlField.setTextColor(Ui.TEXT);
         urlField.setHintTextColor(Ui.TEXT_DIM);
         urlField.setHint("Hledat nebo zadat adresu");
+        urlField.setGravity(Gravity.CENTER);
         urlField.setSelectAllOnFocus(true);
         urlField.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         urlField.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         GradientDrawable ub = Ui.round(0xFF24272A, dp(20));
         ub.setStroke(Math.max(1, dp(1)), Ui.FRAME_DIM);
-        urlField.setBackground(ub);
-        urlField.setPadding(dp(16), dp(10), dp(16), dp(10));
+        urlField.setBackground(null);
+        urlField.setPadding(dp(8), dp(10), dp(8), dp(10));
         urlField.setOnEditorActionListener((v, id, ev) -> {
             go(urlField.getText().toString());
             return true;
         });
         urlField.setOnFocusChangeListener((v, has) -> {
             if (qrButton != null) qrButton.setVisibility(has ? View.VISIBLE : View.GONE);
+            navBack.setVisibility(has ? View.GONE : View.VISIBLE);
+            navShield.setVisibility(has ? View.GONE : View.VISIBLE);
+            urlField.setGravity(has ? Gravity.CENTER_VERTICAL | Gravity.START : Gravity.CENTER);
+            urlField.setBackground(has ? ub : null);
+            urlField.setPadding(dp(has ? 16 : 8), dp(10), dp(has ? 16 : 8), dp(10));
             if (has) {
                 urlField.setText(current == null || current.home() ? "" : current.url);
                 urlField.selectAll();
@@ -309,7 +339,9 @@ public class MainActivity extends Activity {
             }
         });
         urlField.setOnTouchListener(this::onUrlTouch);
-        urlRow.addView(urlField, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(0, -2, 1f);
+        ulp.setMargins(dp(4), 0, dp(4), 0);
+        urlRow.addView(urlField, ulp);
         // čtečka QR kódů – jen při psaní adresy
         qrButton = new ImageView(this);
         qrButton.setImageResource(R.drawable.ic_qr);
@@ -326,7 +358,7 @@ public class MainActivity extends Activity {
         tabsCount.setBackground(tc);
         tabsCount.setOnClickListener(v -> showTabs());
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(28), dp(28));
-        tlp.setMargins(dp(14), 0, dp(10), 0);
+        tlp.setMargins(dp(8), 0, dp(8), 0);
         urlRow.addView(tabsCount, tlp);
 
         ImageView menu = new ImageView(this);
@@ -334,29 +366,7 @@ public class MainActivity extends Activity {
         menu.setColorFilter(Ui.TEXT);
         menu.setPadding(dp(8), dp(8), dp(8), dp(8));
         menu.setOnClickListener(v -> showMenu());
-        urlRow.addView(menu, new LinearLayout.LayoutParams(dp(40), dp(40)));
-
-        LinearLayout tools = new LinearLayout(this);
-        tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setPadding(dp(4), dp(2), dp(4), 0);
-        unit.addView(tools, new LinearLayout.LayoutParams(-1, dp(50)));
-        navBack = tool(tools, R.drawable.ic_arrow_back, v -> handleBack());
-        navForward = tool(tools, R.drawable.ic_arrow_forward, v -> {
-            if (current != null && current.web.canGoForward()) current.web.goForward();
-        });
-        navReload = tool(tools, R.drawable.ic_refresh, v -> {
-            if (current == null || current.home()) return;
-            if (current.progress < 100) current.web.stopLoading();
-            else current.web.reload();
-        });
-        navStar = tool(tools, R.drawable.ic_star, v -> {
-            if (current == null || current.home()) return;
-            Store.get(this).toggleFav(current.title, current.url);
-            updateNav();
-            toast(Store.get(this).isFav(current.url) ? "Přidáno do Rychlého přístupu" : "Odebráno z Rychlého přístupu");
-        });
-        tool(tools, R.drawable.ic_close, v -> closeTab(current));
-        tool(tools, R.drawable.ic_note_add, v -> switchTo(newTab(HOME)));
+        urlRow.addView(menu, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         // hledání na stránce
         findBar = new LinearLayout(this);
@@ -399,24 +409,8 @@ public class MainActivity extends Activity {
         flp.setMargins(dp(8), dp(6), dp(8), dp(8));
         bottomBar.addView(findBar, flp);
         bottomBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int h = b - t;
-            if (homeView.getPaddingBottom() != h) homeView.post(() -> homeView.setPadding(0, 0, 0, h));
+            if (b - t != ob - ot) v.post(this::layoutWeb);
         });
-
-        // vyvolání schované lišty (režim „Tlačítkem“)
-        barButton = new ImageView(this);
-        barButton.setImageResource(R.drawable.ic_arrow_back);
-        barButton.setRotation(90);
-        barButton.setColorFilter(Ui.TEXT);
-        barButton.setPadding(dp(11), dp(11), dp(11), dp(11));
-        GradientDrawable bb = Ui.round(0x592E3234, dp(22));
-        bb.setStroke(Math.max(1, dp(1)), 0x40FFFFFF);
-        barButton.setBackground(bb);
-        barButton.setVisibility(View.GONE);
-        barButton.setOnClickListener(v -> showBar());
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM | Gravity.END);
-        blp.setMargins(0, 0, dp(16), dp(16));
-        frame.addView(barButton, blp);
 
         // přehled panelů
         tabsOverlay = new FrameLayout(this);
@@ -456,16 +450,10 @@ public class MainActivity extends Activity {
                 v.setPadding(fullScreen ? 0 : i.left, top, fullScreen ? 0 : i.right, 0);
                 bottomBar.setPadding(0, 0, 0, i.bottom);
                 tabsOverlay.setPadding(0, 0, 0, i.bottom);
-                FrameLayout.LayoutParams bl = (FrameLayout.LayoutParams) barButton.getLayoutParams();
-                bl.bottomMargin = dp(16) + i.bottom;
-                barButton.setLayoutParams(bl);
                 // s klávesnicí se stránka zkrátí nad ni
                 int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                FrameLayout.LayoutParams wl = (FrameLayout.LayoutParams) webHolder.getLayoutParams();
-                if (wl.bottomMargin != ime) {
-                    wl.bottomMargin = ime;
-                    webHolder.setLayoutParams(wl);
-                }
+                imeHeight = ime;
+                layoutWeb();
                 boolean up = ime > 0;
                 if (up != imeUp) {
                     imeUp = up;
@@ -478,16 +466,6 @@ public class MainActivity extends Activity {
             getWindow().setNavigationBarColor(Ui.RAL7015);
             getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
-    }
-
-    private ImageView tool(LinearLayout row, int icon, View.OnClickListener l) {
-        ImageView iv = new ImageView(this);
-        iv.setImageResource(icon);
-        iv.setColorFilter(Ui.TEXT);
-        iv.setPadding(0, dp(12), 0, dp(12));
-        iv.setOnClickListener(l);
-        row.addView(iv, new LinearLayout.LayoutParams(0, -1, 1f));
-        return iv;
     }
 
     private void toast(String s) {
@@ -1305,14 +1283,6 @@ public class MainActivity extends Activity {
     private void onPageScroll(int y, int dy) {
         if ("fixed".equals(barMode)) return;
         if ((urlField.hasFocus() && imeUp) || findBar.getVisibility() == View.VISIBLE || fullScreen) return;
-        if ("button".equals(barMode)) {
-            scrollAcc += Math.abs(dy);
-            if (scrollAcc > dp(24)) {
-                scrollAcc = 0;
-                hideBar();
-            }
-            return;
-        }
         if (y <= 0) {
             scrollAcc = 0;
             showBar();
@@ -1325,12 +1295,9 @@ public class MainActivity extends Activity {
         bottomBar.animate().cancel();
         float off = Math.max(0, Math.min(h, bottomBar.getTranslationY() + dy));
         bottomBar.setTranslationY(off);
+        layoutWeb();
         barDragged = true;
-        boolean hidden = off >= h;
-        if (hidden != barHidden) {
-            barHidden = hidden;
-            updateBarButton();
-        }
+        barHidden = off >= h;
     }
 
     /** Prst pustil stránku: napůl vysunutá lišta dojede tam, kam má blíž. */
@@ -1351,7 +1318,6 @@ public class MainActivity extends Activity {
         barHidden = true;
         bottomBar.animate().cancel();
         bottomBar.animate().translationY(h).setDuration(160);
-        updateBarButton();
     }
 
     private void showBar() {
@@ -1359,7 +1325,6 @@ public class MainActivity extends Activity {
         barHidden = false;
         bottomBar.animate().cancel();
         bottomBar.animate().translationY(0).setDuration(160);
-        updateBarButton();
     }
 
     /** Lišta úplně pryč: video přes celou obrazovku, fotka/video na X, psaní do stránky. */
@@ -1367,13 +1332,20 @@ public class MainActivity extends Activity {
         boolean typing = imeUp && !urlField.hasFocus() && findBar.getVisibility() != View.VISIBLE;
         boolean gone = fullScreen || typing || (mediaView && !urlField.hasFocus() && findBar.getVisibility() != View.VISIBLE);
         bottomBar.setVisibility(gone ? View.GONE : View.VISIBLE);
-        updateBarButton();
+        layoutWeb();
     }
 
-    private void updateBarButton() {
-        if (barButton == null) return;
-        boolean show = "button".equals(barMode) && barHidden && bottomBar.getVisibility() == View.VISIBLE && !fullScreen;
-        barButton.setVisibility(show ? View.VISIBLE : View.GONE);
+    /** Stránka končí nad viditelnou částí lišty (a nad klávesnicí). */
+    private void layoutWeb() {
+        if (webHolder == null || bottomBar == null) return;
+        int bar = bottomBar.getVisibility() == View.VISIBLE
+                ? Math.max(0, Math.round(bottomBar.getHeight() - bottomBar.getTranslationY())) : 0;
+        int m = Math.max(imeHeight, bar);
+        FrameLayout.LayoutParams wl = (FrameLayout.LayoutParams) webHolder.getLayoutParams();
+        if (wl.bottomMargin != m) {
+            wl.bottomMargin = m;
+            webHolder.setLayoutParams(wl);
+        }
     }
 
     private void setFullScreen(boolean full) {
@@ -1405,7 +1377,8 @@ public class MainActivity extends Activity {
 
     private void showUrl() {
         if (urlField.hasFocus() || current == null) return;
-        urlField.setText(current.home() ? "" : displayUrl(current.url));
+        String host = current.home() ? null : Uri.parse(current.url).getHost();
+        urlField.setText(current.home() ? "" : host != null ? displayUrl(host) : displayUrl(current.url));
     }
 
     static String displayUrl(String url) {
@@ -1419,11 +1392,7 @@ public class MainActivity extends Activity {
         if (current == null) return;
         boolean back = !current.home() && (current.web.canGoBack() || current.fromHome || current.parent != null);
         navBack.setAlpha(back ? 1f : 0.35f);
-        navForward.setAlpha(current.web.canGoForward() ? 1f : 0.35f);
-        navReload.setImageResource(current.progress < 100 && !current.home() ? R.drawable.ic_close : R.drawable.ic_refresh);
-        boolean fav = !current.home() && Store.get(this).isFav(current.url);
-        navStar.setImageResource(fav ? R.drawable.ic_star_fill : R.drawable.ic_star);
-        navStar.setAlpha(current.home() ? 0.35f : 1f);
+        navShield.setAlpha(current.home() ? 0.35f : 1f);
     }
 
     private void hideKeyboard() {
@@ -1687,6 +1656,38 @@ public class MainActivity extends Activity {
         boolean page = current != null && !current.home();
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+
+        // navigace, která se do lišty nevešla
+        LinearLayout nav = card();
+        LinearLayout navRow = new LinearLayout(this);
+        navRow.setPadding(dp(4), dp(2), dp(4), dp(2));
+        ImageView fwd = icon(R.drawable.ic_arrow_forward, () -> {
+            if (current != null && current.web.canGoForward()) current.web.goForward();
+        });
+        fwd.setAlpha(current != null && current.web.canGoForward() ? 1f : 0.35f);
+        navRow.addView(fwd, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        boolean loading = page && current.progress < 100;
+        ImageView rl = icon(loading ? R.drawable.ic_close : R.drawable.ic_refresh, () -> {
+            if (current == null || current.home()) return;
+            if (current.progress < 100) current.web.stopLoading();
+            else current.web.reload();
+        });
+        rl.setAlpha(page ? 1f : 0.35f);
+        navRow.addView(rl, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        boolean quick = page && Store.get(this).isFav(current.url);
+        ImageView qa = icon(quick ? R.drawable.ic_star_fill : R.drawable.ic_star, () -> {
+            if (current == null || current.home()) return;
+            Store.get(this).toggleFav(current.title, current.url);
+            toast(Store.get(this).isFav(current.url) ? "Přidáno do Rychlého přístupu" : "Odebráno z Rychlého přístupu");
+        });
+        qa.setAlpha(page ? 1f : 0.35f);
+        navRow.addView(qa, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        navRow.addView(icon(R.drawable.ic_note_add, () -> switchTo(newTab(HOME))), new LinearLayout.LayoutParams(0, dp(52), 1f));
+        navRow.addView(icon(R.drawable.ic_close, () -> closeTab(current)), new LinearLayout.LayoutParams(0, dp(52), 1f));
+        nav.addView(navRow);
+        LinearLayout.LayoutParams navp = new LinearLayout.LayoutParams(-1, -2);
+        navp.bottomMargin = dp(12);
+        box.addView(nav, navp);
 
         LinearLayout card = card();
         card.setPadding(0, dp(6), 0, dp(6));
@@ -2296,6 +2297,7 @@ public class MainActivity extends Activity {
         bottomBar.animate().cancel();
         bottomBar.setTranslationY(0);
         barHidden = false;
+        layoutWeb();
         toolbar.setVisibility(View.GONE);
         hideSuggestions();
         findBar.setVisibility(View.VISIBLE);

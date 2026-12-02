@@ -68,9 +68,8 @@ public class SettingsActivity extends Activity {
         List<String[]> modes = new ArrayList<>();
         modes.add(new String[]{"fixed", "Pevná"});
         modes.add(new String[]{"auto", "Automatická"});
-        modes.add(new String[]{"button", "Tlačítkem"});
         chips(c, modes, Prefs.barMode(this), v -> prefs.edit().putString(Prefs.BAR_MODE, v).apply());
-        note(c, "Automatická se schová při rolování dolů a vrátí nahoru. Tlačítkem: schová se při každém rolování a vyvoláš ji malým tlačítkem vpravo dole.");
+        note(c, "Lišta je úplně dole a stránka končí nad ní. Automatická zajíždí s prstem při rolování dolů a vrací se při rolování nahoru.");
 
         c = card("Blokování");
         toggle(c, "Blokovat reklamy a sledování", Prefs.adblock(this), v -> prefs.edit().putBoolean(Prefs.ADBLOCK, v).apply());

@@ -7,7 +7,7 @@ import android.net.Uri;
 /** Nastavení PNet Lite. */
 final class Prefs {
     static final String SEARCH = "search";
-    static final String BAR_MODE = "bar_mode";      // fixed / auto / button
+    static final String BAR_MODE = "bar_mode";      // fixed / auto
     static final String ADBLOCK = "adblock";
     static final String XADS = "xads";
     static final String JS = "js";
@@ -45,7 +45,7 @@ final class Prefs {
     }
 
     static String barMode(Context c) {
-        return of(c).getString(BAR_MODE, "auto");
+        return "fixed".equals(of(c).getString(BAR_MODE, "auto")) ? "fixed" : "auto";
     }
 
     static boolean adblock(Context c) {
