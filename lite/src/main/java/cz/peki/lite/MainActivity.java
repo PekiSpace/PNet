@@ -1657,38 +1657,6 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
 
-        // navigace, která se do lišty nevešla
-        LinearLayout nav = card();
-        LinearLayout navRow = new LinearLayout(this);
-        navRow.setPadding(dp(4), dp(2), dp(4), dp(2));
-        ImageView fwd = icon(R.drawable.ic_arrow_forward, () -> {
-            if (current != null && current.web.canGoForward()) current.web.goForward();
-        });
-        fwd.setAlpha(current != null && current.web.canGoForward() ? 1f : 0.35f);
-        navRow.addView(fwd, new LinearLayout.LayoutParams(0, dp(52), 1f));
-        boolean loading = page && current.progress < 100;
-        ImageView rl = icon(loading ? R.drawable.ic_close : R.drawable.ic_refresh, () -> {
-            if (current == null || current.home()) return;
-            if (current.progress < 100) current.web.stopLoading();
-            else current.web.reload();
-        });
-        rl.setAlpha(page ? 1f : 0.35f);
-        navRow.addView(rl, new LinearLayout.LayoutParams(0, dp(52), 1f));
-        boolean quick = page && Store.get(this).isFav(current.url);
-        ImageView qa = icon(quick ? R.drawable.ic_star_fill : R.drawable.ic_star, () -> {
-            if (current == null || current.home()) return;
-            Store.get(this).toggleFav(current.title, current.url);
-            toast(Store.get(this).isFav(current.url) ? "Přidáno do Rychlého přístupu" : "Odebráno z Rychlého přístupu");
-        });
-        qa.setAlpha(page ? 1f : 0.35f);
-        navRow.addView(qa, new LinearLayout.LayoutParams(0, dp(52), 1f));
-        navRow.addView(icon(R.drawable.ic_note_add, () -> switchTo(newTab(HOME))), new LinearLayout.LayoutParams(0, dp(52), 1f));
-        navRow.addView(icon(R.drawable.ic_close, () -> closeTab(current)), new LinearLayout.LayoutParams(0, dp(52), 1f));
-        nav.addView(navRow);
-        LinearLayout.LayoutParams navp = new LinearLayout.LayoutParams(-1, -2);
-        navp.bottomMargin = dp(12);
-        box.addView(nav, navp);
-
         LinearLayout card = card();
         card.setPadding(0, dp(6), 0, dp(6));
         if (page) row(card, R.drawable.ic_print, "Uložit jako PDF", this::printPdf);
@@ -1731,6 +1699,38 @@ public class MainActivity extends Activity {
             card.addView(head);
         }
         box.addView(card);
+
+        // navigace, která se do lišty nevešla
+        LinearLayout nav = card();
+        LinearLayout navRow = new LinearLayout(this);
+        navRow.setPadding(dp(4), dp(2), dp(4), dp(2));
+        ImageView fwd = icon(R.drawable.ic_arrow_forward, () -> {
+            if (current != null && current.web.canGoForward()) current.web.goForward();
+        });
+        fwd.setAlpha(current != null && current.web.canGoForward() ? 1f : 0.35f);
+        navRow.addView(fwd, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        boolean loading = page && current.progress < 100;
+        ImageView rl = icon(loading ? R.drawable.ic_close : R.drawable.ic_refresh, () -> {
+            if (current == null || current.home()) return;
+            if (current.progress < 100) current.web.stopLoading();
+            else current.web.reload();
+        });
+        rl.setAlpha(page ? 1f : 0.35f);
+        navRow.addView(rl, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        boolean quick = page && Store.get(this).isFav(current.url);
+        ImageView qa = icon(quick ? R.drawable.ic_star_fill : R.drawable.ic_star, () -> {
+            if (current == null || current.home()) return;
+            Store.get(this).toggleFav(current.title, current.url);
+            toast(Store.get(this).isFav(current.url) ? "Přidáno do Rychlého přístupu" : "Odebráno z Rychlého přístupu");
+        });
+        qa.setAlpha(page ? 1f : 0.35f);
+        navRow.addView(qa, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        navRow.addView(icon(R.drawable.ic_note_add, () -> switchTo(newTab(HOME))), new LinearLayout.LayoutParams(0, dp(52), 1f));
+        navRow.addView(icon(R.drawable.ic_close, () -> closeTab(current)), new LinearLayout.LayoutParams(0, dp(52), 1f));
+        nav.addView(navRow);
+        LinearLayout.LayoutParams navp = new LinearLayout.LayoutParams(-1, -2);
+        navp.topMargin = dp(12);
+        box.addView(nav, navp);
 
         LinearLayout c1 = card();
         LinearLayout.LayoutParams c1p = new LinearLayout.LayoutParams(-1, -2);
