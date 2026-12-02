@@ -27,7 +27,18 @@ final class Store {
         }
     }
 
+    static final class Bookmark {
+        String title, url, folder;
+
+        Bookmark(String title, String url, String folder) {
+            this.title = title;
+            this.url = url;
+            this.folder = folder == null ? "" : folder;
+        }
+    }
+
     private static Store instance;
+    final List<Bookmark> bookmarks = new ArrayList<>();
     private final Context ctx;
     final List<Item> favs = new ArrayList<>();
     final List<Item> history = new ArrayList<>();
@@ -42,6 +53,117 @@ final class Store {
         ctx = c;
         read("favs.json", favs);
         read("history.json", history);
+        try {
+            File f = new File(ctx.getFilesDir(), "bookmarks.json");
+            if (f.exists()) {
+                JSONArray a = new JSONArray(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.getJSONObject(i);
+                    bookmarks.add(new Bookmark(o.optString("title"), o.optString("url"), o.optString("folder")));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void writeBookmarks() {
+        try {
+            JSONArray a = new JSONArray();
+            for (Bookmark b : bookmarks) a.put(new JSONObject().put("title", b.title).put("url", b.url).put("folder", b.folder));
+            File tmp = new File(ctx.getFilesDir(), "bookmarks.json.tmp");
+            Files.write(tmp.toPath(), a.toString().getBytes(StandardCharsets.UTF_8));
+            tmp.renameTo(new File(ctx.getFilesDir(), "bookmarks.json"));
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ------------------------------------------------------------------ záložky
+
+    boolean isBookmark(String url) {
+        for (Bookmark b : bookmarks) if (b.url.equals(url)) return true;
+        return false;
+    }
+
+    /** true = přidáno, false = odebráno. */
+    boolean toggleBookmark(String title, String url) {
+        for (int i = 0; i < bookmarks.size(); i++) {
+            if (bookmarks.get(i).url.equals(url)) {
+                bookmarks.remove(i);
+                writeBookmarks();
+                return false;
+            }
+        }
+        bookmarks.add(new Bookmark(title == null || title.isEmpty() ? url : title, url, ""));
+        writeBookmarks();
+        return true;
+    }
+
+    void removeBookmark(Bookmark b) {
+        bookmarks.remove(b);
+        writeBookmarks();
+    }
+
+    /** Bez složky nahoře, pak podle složek (pořadí v rámci složky zůstává). */
+    List<Bookmark> sortedBookmarks() {
+        List<Bookmark> out = new ArrayList<>(bookmarks);
+        java.util.Collections.sort(out, (a, b) -> {
+            if (a.folder.isEmpty() != b.folder.isEmpty()) return a.folder.isEmpty() ? -1 : 1;
+            return a.folder.compareToIgnoreCase(b.folder);
+        });
+        return out;
+    }
+
+    /**
+     * Import záložek ze souboru HTML (formát Netscape – export z Firefoxu, Chromu, Edge, PNetu…).
+     * Složky se slučují do jedné úrovně („Nadřazená / Podsložka“). Vrátí počet nových.
+     */
+    int importHtml(String html) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "<H3[^>]*>(.*?)</H3>|<A\\s[^>]*HREF=\"([^\"]+)\"[^>]*>(.*?)</A>|</DL>",
+                java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.DOTALL).matcher(html);
+        java.util.ArrayDeque<String> path = new java.util.ArrayDeque<>();
+        String pending = null;
+        int added = 0;
+        java.util.Set<String> have = new java.util.HashSet<>();
+        for (Bookmark b : bookmarks) have.add(b.url);
+        // H3 otevře složku, která trvá do její </DL>
+        java.util.ArrayDeque<Integer> folderAt = new java.util.ArrayDeque<>();
+        int dl = 0;
+        java.util.regex.Matcher dlOpen = java.util.regex.Pattern.compile("<DL>", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+        int pos = 0;
+        while (m.find()) {
+            // počítat otevřené <DL> mezi nálezy
+            dlOpen.region(pos, m.start());
+            while (dlOpen.find()) dl++;
+            pos = m.end();
+            if (m.group(1) != null) {
+                path.addLast(unescape(m.group(1)).trim());
+                folderAt.push(dl + 1);
+            } else if (m.group(2) != null) {
+                String url = m.group(2);
+                if (!(url.startsWith("http://") || url.startsWith("https://")) || have.contains(url)) continue;
+                String title = unescape(m.group(3)).replaceAll("<[^>]+>", "").trim();
+                java.util.List<String> parts = new java.util.ArrayList<>(path);
+                // kořenové složky prohlížečů vynechat
+                while (!parts.isEmpty() && parts.get(0).matches("(?i)bookmarks.*|lišta záložek|panel záložek|nabídka záložek|other bookmarks|ostatní záložky|bookmarks bar|bookmarks toolbar|bookmarks menu|mobile bookmarks")) parts.remove(0);
+                bookmarks.add(new Bookmark(title.isEmpty() ? url : title, url, String.join(" / ", parts)));
+                have.add(url);
+                added++;
+            } else {
+                // </DL>
+                if (!folderAt.isEmpty() && folderAt.peek() == dl) {
+                    folderAt.pop();
+                    if (!path.isEmpty()) path.removeLast();
+                }
+                dl--;
+            }
+        }
+        if (added > 0) writeBookmarks();
+        return added;
+    }
+
+    private static String unescape(String s) {
+        return s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'");
     }
 
     private void read(String name, List<Item> into) {

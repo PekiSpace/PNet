@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
         boolean desktop, external, fromHome;
         Tab parent;
         ScriptHandler xads;
+        Bitmap thumb;
 
         boolean home() {
             return HOME.equals(url);
@@ -111,6 +112,9 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private Dialog popup;
     private String xadsScript;
+    private FrameLayout tabsOverlay;
+    private float swipeDownX, swipeDownY;
+    private boolean swiping;
 
     // ------------------------------------------------------------------ start
 
@@ -247,6 +251,7 @@ public class MainActivity extends Activity {
                 if (urlField.hasFocus()) suggest(s.toString());
             }
         });
+        urlField.setOnTouchListener(this::onUrlTouch);
         urlRow.addView(urlField, new LinearLayout.LayoutParams(0, -2, 1f));
 
         tabsCount = Ui.text(this, "1", 14, Ui.TEXT);
@@ -348,6 +353,13 @@ public class MainActivity extends Activity {
         blp.setMargins(0, 0, dp(16), dp(16));
         frame.addView(barButton, blp);
 
+        // přehled panelů
+        tabsOverlay = new FrameLayout(this);
+        tabsOverlay.setBackgroundColor(Ui.RAL7015);
+        tabsOverlay.setVisibility(View.GONE);
+        tabsOverlay.setClickable(true);
+        frame.addView(tabsOverlay, new FrameLayout.LayoutParams(-1, -1));
+
         // video přes celou obrazovku
         fullHolder = new FrameLayout(this);
         fullHolder.setBackgroundColor(0xFF000000);
@@ -366,6 +378,7 @@ public class MainActivity extends Activity {
                 int top = fullScreen ? 0 : i.top;
                 v.setPadding(fullScreen ? 0 : i.left, top, fullScreen ? 0 : i.right, 0);
                 bottomBar.setPadding(0, 0, 0, i.bottom);
+                tabsOverlay.setPadding(0, 0, 0, i.bottom);
                 FrameLayout.LayoutParams bl = (FrameLayout.LayoutParams) barButton.getLayoutParams();
                 bl.bottomMargin = dp(16) + i.bottom;
                 barButton.setLayoutParams(bl);
@@ -418,6 +431,7 @@ public class MainActivity extends Activity {
     private void switchTo(Tab t) {
         if (t == null) return;
         if (current != null && current != t) {
+            captureThumb(current);
             current.web.onPause();
             webHolder.removeView(current.web);
         }
@@ -683,6 +697,14 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSafeBrowsingEnabled(false);
         s.setTextZoom(Prefs.textZoom(this));
+        // vynucené tmavé stránky (WebView je ztmaví samo, weby s vlastním tmavým režimem použijí ten)
+        boolean dark = Prefs.dark(this);
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            androidx.webkit.WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, dark);
+        } else if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+            androidx.webkit.WebSettingsCompat.setForceDark(s, dark ? androidx.webkit.WebSettingsCompat.FORCE_DARK_ON
+                    : androidx.webkit.WebSettingsCompat.FORCE_DARK_OFF);
+        }
         s.setUserAgentString(t.desktop ? DESKTOP_UA : null);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, Prefs.thirdCookies(this));
         // No ads X zapnuto / vypnuto v nastavení
@@ -1221,86 +1243,448 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private void row(LinearLayout parent, int icon, String text, Runnable r) {
-        row(parent, icon, text, r, -1);
-    }
-
-    private void row(LinearLayout parent, int icon, String text, Runnable r, int width) {
+    /** Řádek menu jako v PNetu: název zarovnaný doprava k ikoně, ikony v jednom sloupci. */
+    private void row(LinearLayout parent, int icon, String label, Runnable r) {
         LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        row.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        row.setPadding(dp(20), 0, dp(22), 0);
+        row.setClickable(true);
+        TextView tv = Ui.line(this, label, 15, Ui.TEXT);
+        tv.setGravity(Gravity.END);
+        tv.setPadding(0, 0, dp(16), 0);
+        row.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView iv = new ImageView(this);
         iv.setImageResource(icon);
         iv.setColorFilter(Ui.TEXT);
-        row.addView(iv, new LinearLayout.LayoutParams(dp(22), dp(22)));
-        TextView tv = Ui.text(this, text, 15, Ui.TEXT);
-        tv.setPadding(dp(16), 0, 0, 0);
-        row.addView(tv);
+        row.addView(iv, new LinearLayout.LayoutParams(dp(26), dp(26)));
         row.setOnClickListener(v -> {
             if (popup != null) popup.dismiss();
             r.run();
         });
-        parent.addView(row, new LinearLayout.LayoutParams(width, -2));
+        parent.addView(row, new LinearLayout.LayoutParams(-1, dp(46)));
     }
 
+    private void tile(LinearLayout row, int icon, String label, Runnable r) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(14), 0, dp(12));
+        t.setBackground(Ui.edged(this, Ui.TILE, dp(20)));
+        t.setClickable(true);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(icon);
+        iv.setColorFilter(Ui.TEXT);
+        t.addView(iv, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        TextView tv = Ui.line(this, label, 13, Ui.TEXT);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(4), dp(8), dp(4), 0);
+        t.addView(tv);
+        t.setOnClickListener(v -> {
+            if (popup != null) popup.dismiss();
+            r.run();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.leftMargin = dp(4);
+        lp.rightMargin = dp(4);
+        row.addView(t, lp);
+    }
+
+    private ImageView icon(int res, Runnable r) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(res);
+        iv.setColorFilter(Ui.TEXT);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        iv.setOnClickListener(v -> {
+            if (popup != null) popup.dismiss();
+            r.run();
+        });
+        return iv;
+    }
+
+    /** Menu jako v PNetu: seznam funkcí, řádek webu (hvězdička, sdílení) a dlaždice dole u palce. */
     private void showMenu() {
+        hideKeyboard();
         boolean page = current != null && !current.home();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
         LinearLayout card = card();
-        if (page) {
-            TextView host = Ui.line(this, displayUrl(current.url), 13, Ui.TEXT_DIM);
-            host.setGravity(Gravity.CENTER);
-            host.setPadding(dp(14), dp(6), dp(14), dp(6));
-            card.addView(host);
-        }
-        // seznam funkcí uprostřed, názvy zarovnané podle ikon
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-        clp.gravity = Gravity.CENTER_HORIZONTAL;
-        card.addView(c, clp);
-        if (page) row(c, R.drawable.ic_print, "Uložit jako PDF", this::printPdf);
-        if (page) row(c, R.drawable.ic_search, "Najít na stránce", this::openFind);
-        if (page) row(c, R.drawable.ic_share, "Sdílet", () -> share(current.url));
-        if (page) row(c, R.drawable.ic_public, current.desktop ? "Verze pro mobil" : "Verze pro počítač", () -> {
+        card.setPadding(0, dp(6), 0, dp(6));
+        if (page) row(card, R.drawable.ic_print, "Uložit jako PDF", this::printPdf);
+        if (page) row(card, R.drawable.ic_search, "Najít na stránce", this::openFind);
+        if (page) row(card, R.drawable.ic_public, current.desktop ? "Verze pro mobil" : "Verze pro počítač", () -> {
             current.desktop = !current.desktop;
             applySettings(current);
             current.web.reload();
         });
-        if (page) row(c, R.drawable.ic_add_to_home_screen, "Přidat na plochu", () -> addToHome(current));
-        if (page) row(c, R.drawable.ic_translate, isTranslated(current.url) ? "Původní stránka" : "Přeložit stránku (Google)",
+        if (page) row(card, R.drawable.ic_add_to_home_screen, "Přidat na plochu", () -> addToHome(current));
+        if (page) row(card, R.drawable.ic_format_size, "Velikost písma", this::textSizeDialog);
+        if (page) row(card, R.drawable.ic_translate, isTranslated(current.url) ? "Původní stránka" : "Přeložit stránku",
                 () -> translate(current));
-        row(c, R.drawable.ic_history, "Historie", this::showHistory);
-        row(c, R.drawable.ic_download, "Stahování", () -> {
+        if (!page) row(card, R.drawable.ic_history, "Historie", this::showHistory);
+        if (page) {
+            View d = new View(this);
+            d.setBackgroundColor(Ui.EDGE);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, dp(1));
+            dl.setMargins(dp(16), dp(4), dp(16), dp(4));
+            card.addView(d, dl);
+            LinearLayout head = new LinearLayout(this);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(dp(20), dp(2), dp(8), dp(2));
+            String host = Uri.parse(current.url).getHost();
+            TextView name = Ui.line(this, host != null ? displayUrl(host) : current.title, 17, Ui.TEXT_DIM);
+            name.setPadding(0, dp(10), 0, dp(10));
+            head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            boolean fav = Store.get(this).isBookmark(current.url);
+            head.addView(icon(fav ? R.drawable.ic_star_fill : R.drawable.ic_star, () -> {
+                Store st = Store.get(this);
+                boolean now = st.toggleBookmark(current.title, current.url);
+                toast(now ? "Přidáno do záložek" : "Odebráno ze záložek");
+            }), new LinearLayout.LayoutParams(dp(48), dp(44)));
+            head.addView(icon(R.drawable.ic_share, () -> share(current.url)), new LinearLayout.LayoutParams(dp(48), dp(44)));
+            card.addView(head);
+        }
+        box.addView(card);
+
+        LinearLayout c1 = card();
+        LinearLayout.LayoutParams c1p = new LinearLayout.LayoutParams(-1, -2);
+        c1p.topMargin = dp(12);
+        LinearLayout tiles = new LinearLayout(this);
+        tiles.setPadding(dp(4), dp(4), dp(4), dp(4));
+        tile(tiles, R.drawable.ic_star, "Záložky", this::showBookmarks);
+        tile(tiles, R.drawable.ic_history, "Historie", this::showHistory);
+        tile(tiles, R.drawable.ic_download, "Stahování", () -> {
             try {
                 startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));
             } catch (Exception e) {
                 toast("Správce stahování není k dispozici");
             }
         });
-        row(c, R.drawable.ic_settings, "Nastavení", () -> startActivity(new Intent(this, SettingsActivity.class)));
-        sheet(card);
+        tile(tiles, R.drawable.ic_settings, "Nastavení", () -> startActivity(new Intent(this, SettingsActivity.class)));
+        c1.addView(tiles);
+        box.addView(c1, c1p);
+        sheet(box);
+    }
+
+    /** Velikost písma pro všechny weby: 80–130 %, po 5 %. */
+    private void textSizeDialog() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(20), dp(8), dp(20), 0);
+        TextView val = Ui.text(this, Prefs.textZoom(this) + " %", 16, Ui.TEXT);
+        val.setGravity(Gravity.CENTER);
+        c.addView(val);
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(10);
+        bar.setProgress((Math.max(80, Math.min(130, Prefs.textZoom(this))) - 80) / 5);
+        bar.setProgressTintList(ColorStateList.valueOf(Ui.TEXT));
+        bar.setThumbTintList(ColorStateList.valueOf(Ui.TEXT));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar b, int p, boolean user) {
+                int z = 80 + p * 5;
+                val.setText(z + " %");
+                Prefs.of(MainActivity.this).edit().putInt(Prefs.TEXT_ZOOM, z).apply();
+                for (Tab t : tabs) t.web.getSettings().setTextZoom(z);
+            }
+
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+        });
+        c.addView(bar, new LinearLayout.LayoutParams(-1, dp(48)));
+        new AlertDialog.Builder(this).setTitle("Velikost písma").setView(c).setPositiveButton("Hotovo", null).show();
+    }
+
+    // ------------------------------------------------------------------ přehled panelů (jako v PNetu)
+
+    private void captureThumb(Tab t) {
+        if (t == null || t.home() || t.web.getWidth() == 0 || t.web.getHeight() == 0) return;
+        try {
+            int w = t.web.getWidth(), h = Math.min(t.web.getHeight(), w * 4 / 3);
+            Bitmap b = Bitmap.createBitmap(w / 3, h / 3, Bitmap.Config.RGB_565);
+            android.graphics.Canvas c = new android.graphics.Canvas(b);
+            c.scale(1 / 3f, 1 / 3f);
+            c.translate(-t.web.getScrollX(), -t.web.getScrollY());
+            t.web.draw(c);
+            t.thumb = b;
+        } catch (Throwable ignored) {
+        }
     }
 
     private void showTabs() {
+        hideKeyboard();
+        captureThumb(current);
+        tabsOverlay.removeAllViews();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        tabsOverlay.addView(col, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(12), dp(8), dp(4), dp(8));
+        TextView tabN = Ui.text(this, "Panely " + tabs.size(), 15, Ui.TEXT);
+        tabN.setPadding(dp(14), dp(8), dp(14), dp(8));
+        tabN.setBackground(Ui.edged(this, Ui.RAL7021, dp(18)));
+        head.addView(tabN);
+        head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView closeAll = Ui.text(this, "Zavřít vše", 14, Ui.WARN);
+        closeAll.setPadding(dp(10), dp(10), dp(10), dp(10));
+        head.addView(closeAll);
+        head.addView(Ui.iconButton(this, "✕", v -> tabsOverlay.setVisibility(View.GONE)));
+        col.addView(head);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(10), 0, dp(10), dp(12));
+        scroll.addView(grid);
+        col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            grid.removeAllViews();
+            tabN.setText("Panely " + tabs.size());
+            LinearLayout row = null;
+            for (Tab t : tabs) {
+                if (row == null || row.getChildCount() == 2) {
+                    row = new LinearLayout(this);
+                    grid.addView(row, new LinearLayout.LayoutParams(-1, -2));
+                }
+                row.addView(tabCard(t, fill[0]), cardParams());
+            }
+            if (row != null && row.getChildCount() == 1) row.addView(new View(this), cardParams());
+        };
+        closeAll.setOnClickListener(v -> {
+            for (Tab t : new ArrayList<>(tabs)) {
+                tabs.remove(t);
+                webHolder.removeView(t.web);
+                t.web.destroy();
+            }
+            current = null;
+            tabsOverlay.setVisibility(View.GONE);
+            switchTo(newTab(HOME));
+        });
+        fill[0].run();
+
+        TextView add = Ui.text(this, "+  Nový panel", 16, Ui.TEXT);
+        add.setGravity(Gravity.CENTER);
+        add.setPadding(0, dp(14), 0, dp(14));
+        add.setBackground(Ui.edged(this, Ui.RAL7021, dp(24)));
+        add.setOnClickListener(v -> {
+            switchTo(newTab(HOME));
+            tabsOverlay.setVisibility(View.GONE);
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+        alp.setMargins(dp(16), dp(8), dp(16), dp(16));
+        col.addView(add, alp);
+        tabsOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private LinearLayout.LayoutParams cardParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+        return lp;
+    }
+
+    private View tabCard(Tab t, Runnable refresh) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = Ui.edged(this, Ui.RAL7021, dp(16));
+        if (t == current) bg.setStroke(dp(2), Ui.TEXT);
+        card.setBackground(bg);
+        card.setClipToOutline(true);
+        card.setPadding(dp(2), dp(2), dp(2), dp(2));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(10), dp(2), 0, 0);
+        Bitmap ic = t.home() ? null : Store.get(this).icon(Uri.parse(t.url).getHost());
+        if (ic != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(ic);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(16), dp(16));
+            ilp.rightMargin = dp(6);
+            top.addView(iv, ilp);
+        }
+        String title = t.home() ? "Úvodní stránka" : (t.title.isEmpty() ? displayUrl(t.url) : t.title);
+        top.addView(Ui.line(this, title, 13, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView x = Ui.iconButton(this, "✕", v -> {
+            closeTab(t);
+            if (tabsOverlay.getVisibility() == View.VISIBLE) refresh.run();
+        });
+        x.setTextSize(15);
+        x.setMinWidth(dp(36));
+        x.setMinHeight(dp(36));
+        top.addView(x);
+        card.addView(top);
+
+        FrameLayout shot = new FrameLayout(this);
+        shot.setBackground(Ui.round(0xFF25282A, dp(12)));
+        shot.setClipToOutline(true);
+        ImageView iv = new ImageView(this);
+        if (t.thumb != null && !t.home()) {
+            iv.setImageBitmap(t.thumb);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            shot.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        } else {
+            iv.setImageResource(t.home() ? R.drawable.ic_add : R.drawable.ic_public);
+            iv.setColorFilter(Ui.TEXT);
+            shot.addView(iv, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        }
+        card.addView(shot, new LinearLayout.LayoutParams(-1, dp(190)));
+        card.setOnClickListener(v -> {
+            switchTo(t);
+            tabsOverlay.setVisibility(View.GONE);
+        });
+        // tah do strany = zavřít panel
+        float[] down = new float[2];
+        boolean[] sw = {false};
+        card.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    down[0] = ev.getRawX();
+                    down[1] = ev.getRawY();
+                    sw[0] = false;
+                    return false;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    float dx = ev.getRawX() - down[0], dy = ev.getRawY() - down[1];
+                    if (!sw[0] && Math.abs(dx) > dp(16) && Math.abs(dx) > 1.5f * Math.abs(dy)) {
+                        sw[0] = true;
+                        v.setPressed(false);
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    if (!sw[0]) return false;
+                    v.setTranslationX(dx);
+                    v.setAlpha(1f - Math.min(0.8f, Math.abs(dx) / v.getWidth()));
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL: {
+                    if (!sw[0]) return false;
+                    sw[0] = false;
+                    float dx = ev.getRawX() - down[0];
+                    if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP && Math.abs(dx) > v.getWidth() * 0.35f) {
+                        v.animate().translationX(dx > 0 ? v.getWidth() * 1.2f : -v.getWidth() * 1.2f).alpha(0f).setDuration(150)
+                                .withEndAction(() -> {
+                                    closeTab(t);
+                                    if (tabsOverlay.getVisibility() == View.VISIBLE) refresh.run();
+                                });
+                    } else {
+                        v.animate().translationX(0).alpha(1f).setDuration(150).withEndAction(null);
+                    }
+                    return true;
+                }
+            }
+            return false;
+        });
+        return card;
+    }
+
+    /** Vodorovný tah po adresním řádku přepne panel (doleva = další, doprava = předchozí). */
+    private boolean onUrlTouch(View v, android.view.MotionEvent ev) {
+        if (urlField.hasFocus()) return false;
+        float x = ev.getRawX(), y = ev.getRawY();
+        switch (ev.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+                swipeDownX = x;
+                swipeDownY = y;
+                swiping = false;
+                return false;
+            case android.view.MotionEvent.ACTION_MOVE: {
+                float dx = x - swipeDownX;
+                if (!swiping) {
+                    if (tabs.size() < 2 || Math.abs(dx) < dp(16) || Math.abs(dx) < 2 * Math.abs(y - swipeDownY)) return false;
+                    swiping = true;
+                    urlField.cancelLongPress();
+                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
+                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                    urlField.onTouchEvent(cancel);
+                    cancel.recycle();
+                }
+                int i = tabs.indexOf(current);
+                boolean edge = (dx < 0 && i >= tabs.size() - 1) || (dx > 0 && i <= 0);
+                urlField.setTranslationX(edge ? dx / 4 : dx);
+                urlField.setAlpha(1f - Math.min(0.6f, Math.abs(dx) / urlField.getWidth()));
+                return true;
+            }
+            case android.view.MotionEvent.ACTION_UP:
+            case android.view.MotionEvent.ACTION_CANCEL: {
+                if (!swiping) return false;
+                swiping = false;
+                float dx = x - swipeDownX;
+                int i = tabs.indexOf(current) + (dx < 0 ? 1 : -1);
+                int w = urlField.getWidth();
+                if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP && Math.abs(dx) > w / 4f && i >= 0 && i < tabs.size()) {
+                    Tab target = tabs.get(i);
+                    float out = dx < 0 ? -w : w;
+                    urlField.animate().translationX(out).alpha(0f).setDuration(120).withEndAction(() -> {
+                        switchTo(target);
+                        urlField.setTranslationX(-out);
+                        urlField.animate().translationX(0).alpha(1f).setDuration(160).withEndAction(null);
+                    });
+                } else {
+                    urlField.animate().translationX(0).alpha(1f).setDuration(160).withEndAction(null);
+                }
+                return true;
+            }
+        }
+        return swiping;
+    }
+
+    // ------------------------------------------------------------------ záložky
+
+    private void showBookmarks() {
+        Store st = Store.get(this);
         LinearLayout c = card();
-        for (Tab t : new ArrayList<>(tabs)) {
+        if (st.bookmarks.isEmpty()) {
+            TextView e = Ui.text(this, "Žádné záložky. Přidáš je hvězdičkou v menu u adresy webu, nebo je importuj v Nastavení (soubor HTML z Firefoxu, Chromu…).",
+                    14, Ui.TEXT_DIM);
+            e.setPadding(dp(14), dp(12), dp(14), dp(12));
+            c.addView(e);
+        }
+        String folder = null;
+        for (Store.Bookmark it : st.sortedBookmarks()) {
+            if (!it.folder.equals(folder)) {
+                folder = it.folder;
+                if (!folder.isEmpty()) {
+                    LinearLayout fh = new LinearLayout(this);
+                    fh.setGravity(Gravity.CENTER_VERTICAL);
+                    fh.setPadding(dp(14), dp(12), dp(14), dp(4));
+                    ImageView fi = new ImageView(this);
+                    fi.setImageResource(R.drawable.ic_folder);
+                    fi.setColorFilter(Ui.TEXT_DIM);
+                    fh.addView(fi, new LinearLayout.LayoutParams(dp(18), dp(18)));
+                    TextView ft = Ui.line(this, folder, 13, Ui.TEXT_DIM);
+                    ft.setPadding(dp(8), 0, 0, 0);
+                    fh.addView(ft);
+                    c.addView(fh);
+                }
+            }
             LinearLayout r = new LinearLayout(this);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(dp(14), dp(8), dp(4), dp(8));
-            if (t == current) r.setBackground(Ui.round(Ui.TILE, dp(16)));
-            LinearLayout texts = new LinearLayout(this);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            texts.addView(Ui.line(this, t.home() ? "Úvodní stránka" : (t.title.isEmpty() ? displayUrl(t.url) : t.title), 14, Ui.TEXT));
-            if (!t.home()) texts.addView(Ui.line(this, displayUrl(t.url), 12, Ui.TEXT_DIM));
-            r.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
-            r.addView(Ui.iconButton(this, "✕", v -> {
-                closeTab(t);
-                if (popup != null) popup.dismiss();
-                if (tabs.size() > 1) showTabs();
-            }));
+            r.setOrientation(LinearLayout.VERTICAL);
+            r.setPadding(dp(14), dp(8), dp(14), dp(8));
+            r.addView(Ui.line(this, it.title, 14, Ui.TEXT));
+            r.addView(Ui.line(this, displayUrl(it.url), 12, Ui.TEXT_DIM));
             r.setOnClickListener(v -> {
                 if (popup != null) popup.dismiss();
-                switchTo(t);
+                load(current, it.url);
+            });
+            r.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this).setTitle(it.title)
+                        .setItems(new String[]{"Otevřít v novém panelu", "Do Rychlého přístupu", "Smazat záložku"}, (d, w) -> {
+                            if (w == 0) {
+                                if (popup != null) popup.dismiss();
+                                switchTo(newTab(it.url));
+                            } else if (w == 1) {
+                                if (!st.isFav(it.url)) st.toggleFav(it.title, it.url);
+                                updateHome();
+                                toast("V Rychlém přístupu");
+                            } else {
+                                st.removeBookmark(it);
+                                c.removeView(r);
+                            }
+                        }).show();
+                return true;
             });
             c.addView(r);
         }
@@ -1308,25 +1692,11 @@ public class MainActivity extends Activity {
         sv.addView(c);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(sv, new LinearLayout.LayoutParams(-1, -2, 1f));
-        LinearLayout btns = new LinearLayout(this);
-        btns.setPadding(0, dp(10), 0, 0);
-        btns.addView(button("Nový panel", () -> switchTo(newTab(HOME))), new LinearLayout.LayoutParams(0, dp(46), 1f));
-        View gap = new View(this);
-        btns.addView(gap, new LinearLayout.LayoutParams(dp(10), 1));
-        btns.addView(button("Zavřít vše", () -> {
-            for (Tab t : new ArrayList<>(tabs)) {
-                tabs.remove(t);
-                webHolder.removeView(t.web);
-                t.web.destroy();
-            }
-            current = null;
-            switchTo(newTab(HOME));
-        }), new LinearLayout.LayoutParams(0, dp(46), 1f));
-        box.addView(btns);
+        box.addView(Ui.text(this, "Záložky · podržením další volby", 12, Ui.TEXT_DIM));
+        box.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         Dialog d = sheet(box);
         Window w = d.getWindow();
-        if (w != null && tabs.size() > 6) w.setLayout(-1, (int) (getResources().getDisplayMetrics().heightPixels * 0.7));
+        if (w != null) w.setLayout(-1, (int) (getResources().getDisplayMetrics().heightPixels * 0.75));
     }
 
     private TextView button(String text, Runnable r) {
@@ -1490,6 +1860,8 @@ public class MainActivity extends Activity {
             popup.dismiss();
         } else if (customView != null) {
             exitCustomView();
+        } else if (tabsOverlay.getVisibility() == View.VISIBLE) {
+            tabsOverlay.setVisibility(View.GONE);
         } else if (findBar.getVisibility() == View.VISIBLE) {
             closeFind();
         } else if (urlField.hasFocus()) {

@@ -30,6 +30,7 @@ import java.util.List;
 /** Nastavení PNet Lite – stejný vzhled jako PNet (RAL 7015 / 7021, jemný tmavší okraj). */
 public class SettingsActivity extends Activity {
     private static final int REQ_HOSTS = 1;
+    private static final int REQ_BOOKMARKS = 2;
     private SharedPreferences prefs;
     private LinearLayout col;
     private TextView blockInfo;
@@ -95,13 +96,35 @@ public class SettingsActivity extends Activity {
         toggle(c, "JavaScript", Prefs.js(this), v -> prefs.edit().putBoolean(Prefs.JS, v).apply());
         toggle(c, "Cookies třetích stran", Prefs.thirdCookies(this), v -> prefs.edit().putBoolean(Prefs.THIRD_COOKIES, v).apply());
         toggle(c, "Ukládat historii", Prefs.history(this), v -> prefs.edit().putBoolean(Prefs.HISTORY, v).apply());
-        List<String[]> zoom = new ArrayList<>();
-        zoom.add(new String[]{"90", "90 %"});
-        zoom.add(new String[]{"100", "100 %"});
-        zoom.add(new String[]{"115", "115 %"});
-        zoom.add(new String[]{"130", "130 %"});
+        toggle(c, "Tmavé stránky (vynutit)", Prefs.dark(this), v -> prefs.edit().putBoolean(Prefs.DARK, v).apply());
+        note(c, "Světlé weby WebView ztmaví samo; weby s vlastním tmavým režimem použijí ten.");
         label(c, "Velikost písma");
-        chips(c, zoom, String.valueOf(Prefs.textZoom(this)), v -> prefs.edit().putInt(Prefs.TEXT_ZOOM, Integer.parseInt(v)).apply());
+        TextView zv = Ui.text(this, Prefs.textZoom(this) + " %", 14, Ui.TEXT_DIM);
+        c.addView(zv);
+        android.widget.SeekBar zoom = new android.widget.SeekBar(this);
+        zoom.setMax(10);
+        zoom.setProgress((Math.max(80, Math.min(130, Prefs.textZoom(this))) - 80) / 5);
+        zoom.setProgressTintList(ColorStateList.valueOf(Ui.TEXT));
+        zoom.setThumbTintList(ColorStateList.valueOf(Ui.TEXT));
+        zoom.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar b, int p, boolean user) {
+                int z = 80 + p * 5;
+                zv.setText(z + " %");
+                prefs.edit().putInt(Prefs.TEXT_ZOOM, z).apply();
+            }
+
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+        });
+        c.addView(zoom, new LinearLayout.LayoutParams(-1, dp(44)));
+
+        c = card("Záložky");
+        button(c, "Importovat záložky (HTML)", () -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            startActivityForResult(i, REQ_BOOKMARKS);
+        });
+        note(c, "Soubor HTML z exportu záložek ve Firefoxu, Chromu, Edge apod. Složky se zachovají, stejné adresy se nepřidají dvakrát.");
 
         c = card("Data");
         button(c, "Smazat cookies a data webů", () -> {
@@ -167,8 +190,22 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req != REQ_HOSTS || res != RESULT_OK || data == null || data.getData() == null) return;
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (req == REQ_BOOKMARKS) {
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                int added = Store.get(this).importHtml(out.toString("UTF-8"));
+                toast(added == 0 ? "Žádné nové záložky" : "Importováno záložek: " + added);
+            } catch (Exception e) {
+                toast("Soubor nejde načíst");
+            }
+            return;
+        }
+        if (req != REQ_HOSTS) return;
         AdBlock ab = AdBlock.get(this);
         File f = ab.userFile();
         try (InputStream in = getContentResolver().openInputStream(uri); FileOutputStream out = new FileOutputStream(f)) {

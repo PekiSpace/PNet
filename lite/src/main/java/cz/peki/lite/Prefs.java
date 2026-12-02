@@ -14,6 +14,7 @@ final class Prefs {
     static final String HISTORY = "history";
     static final String THIRD_COOKIES = "third_cookies";
     static final String TEXT_ZOOM = "text_zoom";
+    static final String DARK = "dark";
 
     /** klíč, název, adresa hledání (%s = dotaz) */
     static final String[][] ENGINES = {
@@ -63,6 +64,10 @@ final class Prefs {
 
     static boolean thirdCookies(Context c) {
         return of(c).getBoolean(THIRD_COOKIES, false);
+    }
+
+    static boolean dark(Context c) {
+        return of(c).getBoolean(DARK, false);
     }
 
     static int textZoom(Context c) {
