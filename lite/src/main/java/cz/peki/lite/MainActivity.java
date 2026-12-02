@@ -513,8 +513,25 @@ public class MainActivity extends Activity {
         WebView w = new WebView(this);
         w.setBackgroundColor(0xFFFFFFFF);
         applySettings(t, w);
+        // rolování celé stránky: návrat úplně nahoru lištu vrátí
         w.setOnScrollChangeListener((v, x, y, ox, oy) -> {
-            if (t == current) onPageScroll(y, y - oy);
+            if (t == current && y <= 0) onPageScroll(0, 0);
+        });
+        // směr podle tahu prstem – funguje i na webech, které rolují vnitřní prvek (scrollY zůstává 0)
+        float[] lastY = {0};
+        w.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    lastY[0] = ev.getY();
+                    break;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    float dy = lastY[0] - ev.getY();
+                    lastY[0] = ev.getY();
+                    if (t == current && ev.getPointerCount() == 1) onPageScroll(1, Math.round(dy));
+                    break;
+                }
+            }
+            return false;
         });
         w.setOnLongClickListener(v -> onLongPress(t));
         w.setDownloadListener((url, ua, disposition, mime, length) -> download(url, ua, disposition, mime, t.url));
@@ -1127,6 +1144,30 @@ public class MainActivity extends Activity {
             row.addView(tile(favs.get(i), i), new LinearLayout.LayoutParams(0, -2, 1f));
         }
         if (row != null) for (int k = row.getChildCount(); k < 4; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        // záložky (i importované) – po složkách
+        String folder = null;
+        row = null;
+        int inRow = 0;
+        for (Store.Bookmark b : Store.get(this).sortedBookmarks()) {
+            if (folder == null || !b.folder.equals(folder)) {
+                if (row != null) for (int k = inRow; k < 4; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+                folder = b.folder;
+                TextView fh = Ui.text(this, folder.isEmpty() ? "Záložky" : folder, 15, Ui.TEXT);
+                fh.setPadding(dp(4), dp(24), dp(4), dp(8));
+                col.addView(fh);
+                row = null;
+                inRow = 0;
+            }
+            if (row == null || inRow == 4) {
+                row = new LinearLayout(this);
+                col.addView(row, new LinearLayout.LayoutParams(-1, -2));
+                inRow = 0;
+            }
+            row.addView(bookmarkTile(b), new LinearLayout.LayoutParams(0, -2, 1f));
+            inRow++;
+        }
+        if (row != null) for (int k = inRow; k < 4; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         homeView.setVisibility(View.VISIBLE);
     }
 
@@ -1183,6 +1224,24 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    private View bookmarkTile(Store.Bookmark b) {
+        Store.Item it = new Store.Item(b.title, b.url, 0);
+        View t = tile(it, -1);
+        t.setOnLongClickListener(v -> {
+            Store st = Store.get(this);
+            new AlertDialog.Builder(this).setTitle(b.title)
+                    .setItems(new String[]{"Otevřít v novém panelu", "Do Rychlého přístupu", "Smazat záložku"}, (d, w) -> {
+                        if (w == 0) switchTo(newTab(b.url));
+                        else if (w == 1) {
+                            if (!st.isFav(b.url)) st.toggleFav(b.title, b.url);
+                        } else st.removeBookmark(b);
+                        updateHome();
+                    }).show();
+            return true;
+        });
+        return t;
+    }
+
     private void rename(Store.Item it) {
         EditText e = new EditText(this);
         e.setText(it.title);
@@ -1230,7 +1289,10 @@ public class MainActivity extends Activity {
             w.setGravity(Gravity.BOTTOM);
         }
         popup = d;
-        d.setOnDismissListener(x -> popup = null);
+        // zavírání předchozího panelu (menu) doběhne až po otevření nového – nesmí ho „odpojit“
+        d.setOnDismissListener(x -> {
+            if (popup == d) popup = null;
+        });
         d.show();
         return d;
     }
