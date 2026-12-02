@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PNet: grafitové pozadí (RAL 7021) s jemným přechodem -->
+<!-- PNet: modré pozadí s přechodem a leskem (3D) – Lite má grafitové -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -10,10 +10,23 @@
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
+                android:startX="20" android:startY="0"
+                android:endX="88" android:endY="108">
+                <item android:offset="0" android:color="#FF5AB0FF" />
+                <item android:offset="0.55" android:color="#FF1E6FE0" />
+                <item android:offset="1" android:color="#FF0A2F82" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- lesk nahoře -->
+    <path android:pathData="M0,0h108v40c-30,10 -78,10 -108,0z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
                 android:startX="0" android:startY="0"
-                android:endX="0" android:endY="108">
-                <item android:offset="0" android:color="#FF41464A" />
-                <item android:offset="1" android:color="#FF1F2224" />
+                android:endX="0" android:endY="46">
+                <item android:offset="0" android:color="#33FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
             </gradient>
         </aapt:attr>
     </path>

@@ -1,6 +1,6 @@
 // PNet – vestavěný pomocník (pozadí).
-// Spojení s aplikací (native messaging „pbrowser“) pro ikony webů, styly schovaných prvků, sponzorované příspěvky
-// na X přímo z odpovědí API. Nic se nikam neposílá.
+// Spojení s aplikací (native messaging „pbrowser“) pro ikony webů a styly schovaných prvků.
+// Reklamy na X schovává content.js přímo ve stránce. Nic se nikam neposílá.
 "use strict";
 
 // ------------------------------------------------------------------ spojení s aplikací
@@ -27,81 +27,6 @@ function send(msg) {
     try { port.postMessage(msg); } catch (e) {}
   }
 }
-
-// ------------------------------------------------------------------ X / Twitter
-
-/** Je někde uvnitř značka reklamy (promotedMetadata)? */
-function hasPromo(o, depth) {
-  if (!o || typeof o !== "object" || depth > 40) return false;
-  for (const key in o) {
-    if (!Object.prototype.hasOwnProperty.call(o, key)) continue;
-    if ((key === "promotedMetadata" || key === "promoted_metadata") && o[key]) {
-      return true;
-    }
-    if (hasPromo(o[key], depth + 1)) return true;
-  }
-  return false;
-}
-
-/** Sponzorované příspěvky pryč z timeline – každá položka (má entryId), ve které je značka reklamy. */
-function prune(o, depth) {
-  if (!o || typeof o !== "object" || depth > 60) return;
-  if (Array.isArray(o)) {
-    for (let i = o.length - 1; i >= 0; i--) {
-      const e = o[i];
-      const entry = e && typeof e === "object" && typeof e.entryId === "string";
-      if (entry && (/^promoted|^superhero|^pinned-promoted/i.test(e.entryId) || hasPromo(e, 0))) {
-        o.splice(i, 1);
-      } else prune(e, depth + 1);
-    }
-    return;
-  }
-  for (const key in o) if (Object.prototype.hasOwnProperty.call(o, key)) prune(o[key], depth + 1);
-}
-
-function concat(chunks) {
-  let n = 0;
-  for (const c of chunks) n += c.byteLength;
-  const out = new Uint8Array(n);
-  let off = 0;
-  for (const c of chunks) { out.set(new Uint8Array(c), off); off += c.byteLength; }
-  return out;
-}
-
-// i požadavky ze service workeru X (bez panelu)
-browser.webRequest.onBeforeRequest.addListener((details) => {
-  let filter;
-  try {
-    filter = browser.webRequest.filterResponseData(details.requestId);
-  } catch (e) {
-    return;
-  }
-  const chunks = [];
-  filter.ondata = (e) => chunks.push(e.data);
-  filter.onerror = () => {};
-  filter.onstop = () => {
-    let out = null;
-    try {
-      const bytes = concat(chunks);
-      const text = new TextDecoder("utf-8").decode(bytes);
-      if (text.indexOf("promotedMetadata") >= 0 || text.indexOf("promoted-tweet") >= 0 || text.indexOf("promoted_metadata") >= 0) {
-        const json = JSON.parse(text);
-        prune(json, 0);
-        out = new TextEncoder().encode(JSON.stringify(json));
-      }
-    } catch (e) {
-      out = null;
-    }
-    try {
-      if (out) filter.write(out);
-      else for (const c of chunks) filter.write(c);
-    } catch (e) {}
-    filter.close();
-  };
-}, {
-  // bez omezení typu – požadavky ze service workeru X Firefox nemusí hlásit jako xmlhttprequest
-  urls: ["*://x.com/i/api/*", "*://twitter.com/i/api/*", "*://api.x.com/*", "*://api.twitter.com/*"]
-}, ["blocking"]);
 
 // ------------------------------------------------------------------ ikony webů
 

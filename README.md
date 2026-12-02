@@ -2,16 +2,16 @@
 
 Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se drží Waterfoxu pro Android. Balíček `cz.peki.pnet`.
 
-- adresní řádek dole, při rolování dolů se schová a nahoru se vrátí; tahem do strany po něm přepínáš panely; při psaní napovídá z historie, text bez tečky jde do vyhledávání (DuckDuckGo a další)
+- adresní řádek a nástroje dole jako plovoucí celek nad stránkou (RAL 7021); lišta pevná, automatická (schová se při rolování dolů) nebo na tlačítko; zmizí při psaní do stránky, u fotky / videa na X a u videa přes celou obrazovku; tahem do strany po něm přepínáš panely; při psaní napovídá z historie, text bez tečky jde do vyhledávání (DuckDuckGo a další)
 - panely jako mřížka s náhledy, zvlášť normální a anonymní; tahem do strany se zavírají, podržením a přetažením se přeskupují; odkazy s `target=_blank` otevírají nový panel (Zpět ho zavře); otevřené panely se pamatují a načítají se až při zobrazení
 - blokování reklam: **uBlock Origin** se instaluje jako každé jiné rozšíření (z addons.mozilla.org). Když je nainstalovaný, je v menu u webu jeho ikona s počtem zablokovaných, „Blokování reklam“ otevře jeho nastavení a „Zablokované požadavky“ jeho záznamník
 - další rozšíření z podepsaných .xpi: menu → Rozšíření → Načíst ze souboru, nebo rovnou z addons.mozilla.org (tlačítko Přidat do Firefoxu); aktualizace na tlačítko. Uživatelské skripty a styly přes Violentmonkey / Stylus
 - schovávání prvků na stránce (menu → Schovat prvek): klepnutím vybrat, Větší / Menší, pravidlo se pamatuje pro web; správa v nastavení
-- vestavěný pomocník `assets/pbhelper` (vlastní rozšíření, mluví s aplikací přes native messaging): obraz v obraze, ikony webů, vyhazování sponzorovaných příspěvků přímo z odpovědí API X
+- vestavěný pomocník `assets/pbhelper` (vlastní rozšíření, mluví s aplikací přes native messaging): obraz v obraze, ikony webů, styly schovaných prvků a schovávání sponzorovaných příspěvků na X přímo ve stránce (bez prázdného místa; stejný kód je i samostatné rozšíření No ads X v `rozsireni/no-ads-x`)
 - dlouhý stisk na odkazu / obrázku / videu: nabídka (nový panel, anonymní panel, kopírovat, sdílet, stáhnout, obraz v obraze; videa jen s přímým odkazem na soubor)
 - vyplňování přihlášení ze správce hesel (systémová služba automatického vyplňování, např. Proton Pass) – nabídka po klepnutí do pole
 - oblíbené se složkami (hvězdička v menu), úpravy, přesuny, pořadí; import a export HTML (Firefox, Waterfox, Chrome, Brave …)
-- úvodní stránka nového panelu: dlaždice ze složky Rychlý přístup (podržením a přetažením se přeskupují) a nedávno navštívené weby
+- úvodní stránka nového panelu: dlaždice ze složky Rychlý přístup (podržením a přetažením se přeskupují); ikony webů se uloží jednou a pak se berou z paměti
 - anonymní panely (podržení ikony nového panelu): nic se neukládá, po zavření posledního se data smažou; nejde z nich udělat snímek obrazovky
 - jen HTTPS: http adresy se otevřou přes https, když web neumí, zeptá se
 - obnovení stránky tažením dolů, zpět / vpřed tahem od okraje
@@ -24,7 +24,7 @@ Prohlížeč pro Android nad GeckoView, tedy jádrem Firefoxu. Rozložením se d
 - záloha a obnova (nastavení, oblíbené, písmo po webech, oprávnění) do jednoho souboru JSON
 - překlad stránky do jazyka telefonu (Firefox Translations – překládá se v telefonu, z Mozilly se jen jednou stáhne jazykový model)
 - hledání na stránce, „Hledat“ u označeného textu, uložení jako PDF, sdílení, dialogy stránek (výběr, datum, soubory, přihlášení HTTP)
-- panel nástrojů pod adresou (zpět, vpřed, obnovit, oblíbené s výběrem složky, zavřít panel, nový panel – podržením anonymní), schovává se spolu s ní
+- panel nástrojů pod adresou (zpět, vpřed, obnovit, oblíbené s výběrem složky, zavřít panel, nový panel – podržením anonymní), schovává se spolu s ní; přidání webu na plochu
 - menu jako panel zdola (seznam funkcí, řádek webu, rozšíření, dlaždice); ikony Material Symbols (Apache 2.0)
 - lze nastavit jako výchozí prohlížeč
 
@@ -33,6 +33,10 @@ Soukromí: předvolby Gecka (`Gecko.java`) vypínají telemetrii, Safe Browsing,
 APK se sestaví jen na pokyn – commit s `[release]` ve zprávě, nebo ruční spuštění workflow – a objeví se v Releases. GeckoView má přes 60 MB, APK je jen pro arm64.
 
 Jednou týdně (`gecko-update.yml`) se zkontroluje nová verze GeckoView; když je, zvedne se v `app/build.gradle.kts` spolu s verzí PNetu a APK se sestaví samo.
+
+## PNet Lite
+
+Lehká verze nad systémovým WebView (modul `lite`, balíček `cz.peki.pnet.lite`, APK kolem 100 kB): stejný vzhled a ovládání, Rychlý přístup, záložky se složkami a importem HTML, historie, blokování reklam a sledování podle domén (vestavěný seznam + vlastní hosts), No ads X, tmavé stránky, překlad přes Google, kamera / mikrofon / poloha na povolení. Bez rozšíření, anonymních panelů a obnovy panelů. Telemetrie WebView a Safe Browsing jsou vypnuté. Sestaví se commitem s `[lite]` ve zprávě (Releases, tag `lite-vX`).
 
 ## Licence
 

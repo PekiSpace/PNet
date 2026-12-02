@@ -1,11 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PNet: bílé „P“ a tenká oběžná dráha (síť) -->
+<!-- PNet: vystouplé bílé „P“ (stín a hloubka) s oběžnou dráhou -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- oběžná dráha za písmenem -->
+    <!-- měkký stín -->
+    <path
+        android:fillColor="#40041A4A"
+        android:fillType="evenOdd"
+        android:pathData="M45,37h14a14,14 0,0 1,0 28h-6v11a2,2 0,0 1,-2 2h-6a2,2 0,0 1,-2 -2v-37a2,2 0,0 1,2 -2zM53,45.5v11h5.5a5.5,5.5 0,0 0,0 -11z" />
+    <!-- hloubka (boční stěna) -->
+    <path
+        android:fillColor="#FF0B3C8F"
+        android:fillType="evenOdd"
+        android:pathData="M43.6,35h14a14,14 0,0 1,0 28h-6v11a2,2 0,0 1,-2 2h-6a2,2 0,0 1,-2 -2v-37a2,2 0,0 1,2 -2zM51.6,43.5v11h5.5a5.5,5.5 0,0 0,0 -11z" />
+    <path
+        android:fillColor="#FF1550B8"
+        android:fillType="evenOdd"
+        android:pathData="M42.8,34h14a14,14 0,0 1,0 28h-6v11a2,2 0,0 1,-2 2h-6a2,2 0,0 1,-2 -2v-37a2,2 0,0 1,2 -2zM50.8,42.5v11h5.5a5.5,5.5 0,0 0,0 -11z" />
+    <!-- čelo písmene -->
+    <path
+        android:fillType="evenOdd"
+        android:pathData="M42,33h14a14,14 0,0 1,0 28h-6v11a2,2 0,0 1,-2 2h-6a2,2 0,0 1,-2 -2v-37a2,2 0,0 1,2 -2zM50,41.5v11h5.5a5.5,5.5 0,0 0,0 -11z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="40" android:startY="33"
+                android:endX="66" android:endY="74">
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="0.6" android:color="#FFEAF2FF" />
+                <item android:offset="1" android:color="#FFB9CDEB" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- oběžná dráha -->
     <group android:pivotX="54" android:pivotY="54" android:rotation="-28">
         <path
             android:pathData="M24,54a30,12 0,1 0,60 0a30,12 0,1 0,-60 0z"
@@ -13,12 +43,6 @@
             android:strokeWidth="1.6"
             android:fillColor="#00000000" />
     </group>
-    <!-- P -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M42,33h14a14,14 0,0 1,0 28h-6v11a2,2 0,0 1,-2 2h-6a2,2 0,0 1,-2 -2v-37a2,2 0,0 1,2 -2zM50,41.5v11h5.5a5.5,5.5 0,0 0,0 -11z" />
-    <!-- uzel na dráze -->
     <path
         android:fillColor="#FFFFFFFF"
         android:pathData="M77.6,42.2m-2.6,0a2.6,2.6 0,1 1,5.2 0a2.6,2.6 0,1 1,-5.2 0" />

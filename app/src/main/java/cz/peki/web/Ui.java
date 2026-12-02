@@ -16,12 +16,8 @@ import android.widget.TextView;
 final class Ui {
     // barvy jako v nastavení Pekey: černá, bílá, modrá
     static final int BG = 0xFF000000;
-    static final int CARD = 0xFF101114;
-    static final int CARD_HI = 0xFF1E2026;     // „surface“ – tlačítka, čipy, oddělovače
     static final int TEXT = 0xFFFFFFFF;
     static final int TEXT_DIM = 0xFF8E9099;
-    static final int ACCENT = 0xFF2D7BFF;
-    static final int ACCENT_LIGHT = 0xFF7DB0FF;
     static final int WARN = 0xFFFF8A65;
     static final int SWITCH_OFF_THUMB = 0xFFB8BAC2;
     static final int SWITCH_OFF_TRACK = 0xFF3A3D45;
