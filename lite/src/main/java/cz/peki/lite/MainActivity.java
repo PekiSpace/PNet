@@ -928,6 +928,18 @@ public class MainActivity extends Activity {
         view.evaluateJavascript(js, null);
     }
 
+    private String asset(String name) {
+        try (InputStream in = getAssets().open(name)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString(StandardCharsets.UTF_8.name());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private String picker() {
         if (pickerScript == null) {
             try (InputStream in = getAssets().open("picker.js")) {
@@ -2215,6 +2227,12 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(log);
         box.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, dp(46));
+        ip.setMargins(dp(3), dp(10), dp(3), 0);
+        box.addView(button("Prozkoumat místo na stránce", () -> {
+            t.web.evaluateJavascript(asset("inspect.js"), null);
+            toast("Klepni na prázdné místo v příspěvku, pak otevři diagnostiku znovu");
+        }), ip);
         LinearLayout btns = new LinearLayout(this);
         btns.setPadding(0, dp(10), 0, 0);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(46), 1f);
