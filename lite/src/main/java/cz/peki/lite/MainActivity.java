@@ -355,6 +355,9 @@ public class MainActivity extends Activity {
         frame.addView(fullHolder, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(frame);
+        // fokus po startu nesmí zůstat v adresním řádku (jinak se lišta neschovává)
+        frame.setFocusableInTouchMode(true);
+        frame.requestFocus();
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             frame.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -472,6 +475,7 @@ public class MainActivity extends Activity {
         else url = Prefs.searchUrl(this, text);
         hideKeyboard();
         urlField.clearFocus();
+        frame.requestFocus();
         load(current, url);
     }
 
@@ -923,7 +927,7 @@ public class MainActivity extends Activity {
 
     private void onPageScroll(int y, int dy) {
         if ("fixed".equals(barMode)) return;
-        if (urlField.hasFocus() || findBar.getVisibility() == View.VISIBLE || fullScreen) return;
+        if ((urlField.hasFocus() && imeUp) || findBar.getVisibility() == View.VISIBLE || fullScreen) return;
         if ("button".equals(barMode)) {
             scrollAcc += Math.abs(dy);
             if (scrollAcc > dp(24)) {
@@ -1218,6 +1222,10 @@ public class MainActivity extends Activity {
     }
 
     private void row(LinearLayout parent, int icon, String text, Runnable r) {
+        row(parent, icon, text, r, -1);
+    }
+
+    private void row(LinearLayout parent, int icon, String text, Runnable r, int width) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(12), dp(14), dp(12));
@@ -1232,17 +1240,24 @@ public class MainActivity extends Activity {
             if (popup != null) popup.dismiss();
             r.run();
         });
-        parent.addView(row);
+        parent.addView(row, new LinearLayout.LayoutParams(width, -2));
     }
 
     private void showMenu() {
         boolean page = current != null && !current.home();
-        LinearLayout c = card();
+        LinearLayout card = card();
         if (page) {
             TextView host = Ui.line(this, displayUrl(current.url), 13, Ui.TEXT_DIM);
+            host.setGravity(Gravity.CENTER);
             host.setPadding(dp(14), dp(6), dp(14), dp(6));
-            c.addView(host);
+            card.addView(host);
         }
+        // seznam funkcí uprostřed, názvy zarovnané podle ikon
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+        clp.gravity = Gravity.CENTER_HORIZONTAL;
+        card.addView(c, clp);
         if (page) row(c, R.drawable.ic_print, "Uložit jako PDF", this::printPdf);
         if (page) row(c, R.drawable.ic_search, "Najít na stránce", this::openFind);
         if (page) row(c, R.drawable.ic_share, "Sdílet", () -> share(current.url));
@@ -1252,6 +1267,8 @@ public class MainActivity extends Activity {
             current.web.reload();
         });
         if (page) row(c, R.drawable.ic_add_to_home_screen, "Přidat na plochu", () -> addToHome(current));
+        if (page) row(c, R.drawable.ic_translate, isTranslated(current.url) ? "Původní stránka" : "Přeložit stránku (Google)",
+                () -> translate(current));
         row(c, R.drawable.ic_history, "Historie", this::showHistory);
         row(c, R.drawable.ic_download, "Stahování", () -> {
             try {
@@ -1261,7 +1278,7 @@ public class MainActivity extends Activity {
             }
         });
         row(c, R.drawable.ic_settings, "Nastavení", () -> startActivity(new Intent(this, SettingsActivity.class)));
-        sheet(c);
+        sheet(card);
     }
 
     private void showTabs() {
@@ -1366,6 +1383,30 @@ public class MainActivity extends Activity {
         Dialog d = sheet(box);
         Window w = d.getWindow();
         if (w != null) w.setLayout(-1, (int) (getResources().getDisplayMetrics().heightPixels * 0.75));
+    }
+
+    /** Stránka přeložená Googlem (proxy translate.goog). */
+    private static boolean isTranslated(String url) {
+        String h = url == null ? null : Uri.parse(url).getHost();
+        return h != null && h.endsWith(".translate.goog");
+    }
+
+    /** Překlad do češtiny přes Google Překladač (adresa stránky jde Googlu); znovu = původní stránka. */
+    private void translate(Tab t) {
+        if (isTranslated(t.url)) {
+            Uri u = Uri.parse(t.url);
+            String h = u.getHost();
+            String orig = h.substring(0, h.length() - ".translate.goog".length()).replace("--", "\u0000").replace('-', '.').replace("\u0000", "-");
+            Uri.Builder b = new Uri.Builder().scheme("https").authority(orig).encodedPath(u.getEncodedPath());
+            for (String k : u.getQueryParameterNames()) {
+                if (k.startsWith("_x_tr_")) continue;
+                for (String v : u.getQueryParameters(k)) b.appendQueryParameter(k, v);
+            }
+            if (u.getEncodedFragment() != null) b.encodedFragment(u.getEncodedFragment());
+            t.web.loadUrl(b.build().toString());
+            return;
+        }
+        t.web.loadUrl("https://translate.google.com/translate?sl=auto&tl=cs&hl=cs&u=" + Uri.encode(t.url));
     }
 
     private void printPdf() {
