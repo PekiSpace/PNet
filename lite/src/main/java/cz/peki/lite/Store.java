@@ -64,6 +64,31 @@ final class Store {
             }
         } catch (Exception ignored) {
         }
+        // jednorázově: importovaná složka „Rychlý přístup“ → Rychlý přístup na úvodní stránce
+        File done = new File(ctx.getFilesDir(), "quick_merged");
+        if (!done.exists()) {
+            mergeQuick(bookmarks);
+            try {
+                done.createNewFile();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static boolean quickFolder(String folder) {
+        String last = folder.contains("/") ? folder.substring(folder.lastIndexOf('/') + 1).trim() : folder.trim();
+        return last.matches("(?i)rychlý přístup|rychla volba|rychlá volba|zrychlená volba|speed ?dial|quick ?access|top sites");
+    }
+
+    /** Záložky ze složky „Rychlý přístup“ (z jiného prohlížeče) přidá do Rychlého přístupu. */
+    private void mergeQuick(List<Bookmark> from) {
+        boolean changed = false;
+        for (Bookmark b : from) {
+            if (!quickFolder(b.folder) || isFav(b.url)) continue;
+            favs.add(new Item(b.title, b.url, System.currentTimeMillis()));
+            changed = true;
+        }
+        if (changed) write("favs.json", favs);
     }
 
     private void writeBookmarks() {
@@ -124,6 +149,7 @@ final class Store {
         java.util.ArrayDeque<String> path = new java.util.ArrayDeque<>();
         String pending = null;
         int added = 0;
+        int start = bookmarks.size();
         java.util.Set<String> have = new java.util.HashSet<>();
         for (Bookmark b : bookmarks) have.add(b.url);
         // H3 otevře složku, která trvá do její </DL>
@@ -158,7 +184,10 @@ final class Store {
                 dl--;
             }
         }
-        if (added > 0) writeBookmarks();
+        if (added > 0) {
+            writeBookmarks();
+            mergeQuick(new ArrayList<>(bookmarks.subList(start, bookmarks.size())));
+        }
         return added;
     }
 

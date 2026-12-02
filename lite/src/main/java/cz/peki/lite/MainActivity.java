@@ -109,6 +109,7 @@ public class MainActivity extends Activity {
     private String barMode = "auto";
     private boolean barHidden, imeUp, mediaView, fullScreen;
     private int scrollAcc;
+    private boolean barDragged;
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
     private ValueCallback<Uri[]> fileCallback;
@@ -672,6 +673,7 @@ public class MainActivity extends Activity {
                 }
                 case android.view.MotionEvent.ACTION_UP:
                 case android.view.MotionEvent.ACTION_CANCEL:
+                    if (t == current) onPageTouchEnd();
                     if (pulling[0]) {
                         pulling[0] = false;
                         boolean go = ev.getActionMasked() == android.view.MotionEvent.ACTION_UP
@@ -1317,25 +1319,46 @@ public class MainActivity extends Activity {
             return;
         }
         if (dy == 0) return;
-        if ((dy > 0) != (scrollAcc > 0)) scrollAcc = 0;
-        scrollAcc += dy;
-        if (scrollAcc > dp(24)) hideBar();
-        else if (scrollAcc < -dp(24)) showBar();
+        // jako Quetta / Chromium: lišta jede plynule s prstem, po puštění docvakne
+        float h = bottomBar.getHeight();
+        if (h <= 0) return;
+        bottomBar.animate().cancel();
+        float off = Math.max(0, Math.min(h, bottomBar.getTranslationY() + dy));
+        bottomBar.setTranslationY(off);
+        barDragged = true;
+        boolean hidden = off >= h;
+        if (hidden != barHidden) {
+            barHidden = hidden;
+            updateBarButton();
+        }
+    }
+
+    /** Prst pustil stránku: napůl vysunutá lišta dojede tam, kam má blíž. */
+    private void onPageTouchEnd() {
+        if (!barDragged) return;
+        barDragged = false;
+        if (!"auto".equals(barMode)) return;
+        float h = bottomBar.getHeight();
+        float off = bottomBar.getTranslationY();
+        if (h <= 0 || off <= 0 || off >= h) return;
+        if (off > h / 2) hideBar();
+        else showBar();
     }
 
     private void hideBar() {
-        if (barHidden) return;
+        float h = bottomBar.getHeight();
+        if (barHidden && bottomBar.getTranslationY() >= h) return;
         barHidden = true;
         bottomBar.animate().cancel();
-        bottomBar.animate().translationY(bottomBar.getHeight()).setDuration(180);
+        bottomBar.animate().translationY(h).setDuration(160);
         updateBarButton();
     }
 
     private void showBar() {
-        if (!barHidden) return;
+        if (!barHidden && bottomBar.getTranslationY() <= 0) return;
         barHidden = false;
         bottomBar.animate().cancel();
-        bottomBar.animate().translationY(0).setDuration(180);
+        bottomBar.animate().translationY(0).setDuration(160);
         updateBarButton();
     }
 
@@ -1481,29 +1504,6 @@ public class MainActivity extends Activity {
         }
         if (row != null) for (int k = row.getChildCount(); k < 4; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        // záložky (i importované) – po složkách
-        String folder = null;
-        row = null;
-        int inRow = 0;
-        for (Store.Bookmark b : Store.get(this).sortedBookmarks()) {
-            if (folder == null || !b.folder.equals(folder)) {
-                if (row != null) for (int k = inRow; k < 4; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-                folder = b.folder;
-                TextView fh = Ui.text(this, folder.isEmpty() ? "Záložky" : folder, 15, Ui.TEXT);
-                fh.setPadding(dp(4), dp(24), dp(4), dp(8));
-                col.addView(fh);
-                row = null;
-                inRow = 0;
-            }
-            if (row == null || inRow == 4) {
-                row = new LinearLayout(this);
-                col.addView(row, new LinearLayout.LayoutParams(-1, -2));
-                inRow = 0;
-            }
-            row.addView(bookmarkTile(b), new LinearLayout.LayoutParams(0, -2, 1f));
-            inRow++;
-        }
-        if (row != null) for (int k = inRow; k < 4; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         homeView.setVisibility(View.VISIBLE);
     }
 
@@ -1554,24 +1554,6 @@ public class MainActivity extends Activity {
                             st.removeFav(it);
                             updateHome();
                         }
-                    }).show();
-            return true;
-        });
-        return t;
-    }
-
-    private View bookmarkTile(Store.Bookmark b) {
-        Store.Item it = new Store.Item(b.title, b.url, 0);
-        View t = tile(it, -1);
-        t.setOnLongClickListener(v -> {
-            Store st = Store.get(this);
-            new AlertDialog.Builder(this).setTitle(b.title)
-                    .setItems(new String[]{"Otevřít v novém panelu", "Do Rychlého přístupu", "Smazat záložku"}, (d, w) -> {
-                        if (w == 0) switchTo(newTab(b.url));
-                        else if (w == 1) {
-                            if (!st.isFav(b.url)) st.toggleFav(b.title, b.url);
-                        } else st.removeBookmark(b);
-                        updateHome();
                     }).show();
             return true;
         });
