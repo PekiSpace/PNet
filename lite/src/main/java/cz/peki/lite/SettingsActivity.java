@@ -126,6 +126,15 @@ public class SettingsActivity extends Activity {
         });
         note(c, "Soubor HTML z exportu záložek ve Firefoxu, Chromu, Edge apod. Složky se zachovají, stejné adresy se nepřidají dvakrát.");
 
+        c = card("Oprávnění webů");
+        note(c, "Kameru, mikrofon a polohu dostane web jen na svou žádost a s tvým povolením. Volba se pamatuje pro každý web zvlášť.");
+        button(c, "Zapomenout povolení a zákazy webů", () -> {
+            SharedPreferences.Editor e = prefs.edit();
+            for (String k : prefs.getAll().keySet()) if (k.startsWith("perm:")) e.remove(k);
+            e.apply();
+            toast("Weby se zase zeptají");
+        });
+
         c = card("Data");
         button(c, "Smazat cookies a data webů", () -> {
             CookieManager.getInstance().removeAllCookies(null);

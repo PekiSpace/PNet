@@ -70,6 +70,7 @@ import java.util.Set;
 public class MainActivity extends Activity {
     private static final String HOME = "about:blank";
     private static final int REQ_FILE = 1;
+    private static final int REQ_PERM = 2;
     private static final String DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static final Set<String> X_ORIGINS = new HashSet<>(java.util.Arrays.asList(
@@ -112,6 +113,8 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private Dialog popup;
     private String xadsScript;
+    private AlertDialog permDialog;
+    private Runnable afterPerm;     // co udělat po systémovém dotazu na oprávnění
     private FrameLayout tabsOverlay;
     private float swipeDownX, swipeDownY;
     private boolean swiping;
@@ -676,12 +679,17 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPermissionRequest(PermissionRequest req) {
-                req.deny();     // kamera / mikrofon: aplikace na ně nemá oprávnění
+                main.post(() -> askWebPermission(req));
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest req) {
+                if (permDialog != null) permDialog.dismiss();
             }
 
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
-                cb.invoke(origin, false, false);
+                main.post(() -> askLocation(origin, cb));
             }
         });
         if (Prefs.xads(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -793,6 +801,123 @@ public class MainActivity extends Activity {
             toast("Žádná aplikace to neotevře");
         }
         return true;
+    }
+
+    // ------------------------------------------------------------------ kamera, mikrofon, poloha pro weby
+
+    /** Kamera / mikrofon na žádost webu: zeptá se, rozhodnutí si pamatuje pro web (smazat jde v Nastavení). */
+    private void askWebPermission(PermissionRequest req) {
+        String origin = req.getOrigin() == null ? "" : req.getOrigin().toString();
+        List<String> res = new ArrayList<>();
+        List<String> sys = new ArrayList<>();
+        StringBuilder what = new StringBuilder();
+        for (String r : req.getResources()) {
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
+                res.add(r);
+                sys.add(android.Manifest.permission.CAMERA);
+                what.append(what.length() > 0 ? " a " : "").append("kameru");
+            } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) {
+                res.add(r);
+                sys.add(android.Manifest.permission.RECORD_AUDIO);
+                what.append(what.length() > 0 ? " a " : "").append("mikrofon");
+            }
+        }
+        if (res.isEmpty()) {
+            req.deny();
+            return;
+        }
+        String key = "perm:" + origin + ":" + String.join(",", res);
+        String saved = Prefs.of(this).getString(key, null);
+        Runnable grant = () -> withAndroidPermissions(sys, ok -> {
+            if (ok) req.grant(res.toArray(new String[0]));
+            else req.deny();
+        });
+        if ("allow".equals(saved)) {
+            grant.run();
+            return;
+        }
+        if ("deny".equals(saved)) {
+            req.deny();
+            return;
+        }
+        permPrompt(displayUrl(origin) + " chce použít " + what + ".", allow -> {
+            Prefs.of(this).edit().putString(key, allow ? "allow" : "deny").apply();
+            if (allow) grant.run();
+            else req.deny();
+        });
+    }
+
+    private void askLocation(String origin, GeolocationPermissions.Callback cb) {
+        String key = "perm:" + origin + ":geo";
+        String saved = Prefs.of(this).getString(key, null);
+        List<String> sys = new ArrayList<>();
+        sys.add(android.Manifest.permission.ACCESS_FINE_LOCATION);
+        sys.add(android.Manifest.permission.ACCESS_COARSE_LOCATION);
+        Runnable grant = () -> withAndroidPermissions(sys, ok -> cb.invoke(origin, ok, false));
+        if ("allow".equals(saved)) {
+            grant.run();
+            return;
+        }
+        if ("deny".equals(saved)) {
+            cb.invoke(origin, false, false);
+            return;
+        }
+        permPrompt(displayUrl(origin) + " chce znát tvoji polohu.", allow -> {
+            Prefs.of(this).edit().putString(key, allow ? "allow" : "deny").apply();
+            if (allow) grant.run();
+            else cb.invoke(origin, false, false);
+        });
+    }
+
+    interface OnBool {
+        void set(boolean v);
+    }
+
+    private void permPrompt(String text, OnBool done) {
+        if (permDialog != null) permDialog.dismiss();
+        boolean[] answered = {false};
+        permDialog = new AlertDialog.Builder(this)
+                .setTitle("Oprávnění webu")
+                .setMessage(text + "\n\nVolba se pro tenhle web zapamatuje (smazat jde v Nastavení).")
+                .setPositiveButton("Povolit", (d, w) -> {
+                    answered[0] = true;
+                    done.set(true);
+                })
+                .setNegativeButton("Zakázat", (d, w) -> {
+                    answered[0] = true;
+                    done.set(false);
+                })
+                .setOnDismissListener(d -> {
+                    permDialog = null;
+                    if (!answered[0]) done.set(false);
+                })
+                .show();
+    }
+
+    /** Systémová oprávnění aplikace (kamera, mikrofon, poloha) – zeptá se Android, pokud ještě nejsou. */
+    private void withAndroidPermissions(List<String> perms, OnBool done) {
+        List<String> missing = new ArrayList<>();
+        for (String p : perms) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) missing.add(p);
+        if (missing.isEmpty()) {
+            done.set(true);
+            return;
+        }
+        afterPerm = () -> {
+            boolean any = false;
+            for (String p : perms) if (checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED) any = true;
+            done.set(any);
+        };
+        requestPermissions(missing.toArray(new String[0]), REQ_PERM);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(req, perms, results);
+        if (req == REQ_PERM && afterPerm != null) {
+            Runnable r = afterPerm;
+            afterPerm = null;
+            r.run();
+        }
     }
 
     // ------------------------------------------------------------------ podržení na odkazu / obrázku
