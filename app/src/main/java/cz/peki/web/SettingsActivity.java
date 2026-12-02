@@ -306,7 +306,12 @@ public class SettingsActivity extends Activity {
 
     private void buildLook() {
         LinearLayout c = card("Lišta");
-        toggle(c, "Schovat lištu při rolování dolů", Prefs.hideBar(this), v -> put(Prefs.HIDE_BAR, v));
+        List<String[]> modes = new ArrayList<>();
+        modes.add(new String[]{"fixed", "Pevná"});
+        modes.add(new String[]{"auto", "Automatická"});
+        modes.add(new String[]{"button", "Tlačítkem"});
+        chips(c, "Spodní lišta", modes, Prefs.barMode(this), v -> prefs.edit().putString(Prefs.BAR_MODE, v).apply());
+        note(c, "Automatická se schová při rolování dolů a vrátí nahoru. Tlačítkem: schová se při každém rolování a vyvoláš ji malým tlačítkem vpravo dole.");
         toggle(c, "Přepínat panely tahem po adrese", Prefs.swipeTabs(this), v -> put(Prefs.SWIPE_TABS, v));
         toggle(c, "Obnovit stránku tažením dolů", Prefs.pullRefresh(this), v -> put(Prefs.PULL_REFRESH, v));
         toggle(c, "Zpět a vpřed tahem od okraje", Prefs.edgeSwipe(this), v -> put(Prefs.EDGE_SWIPE, v));

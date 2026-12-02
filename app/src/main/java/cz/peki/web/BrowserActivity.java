@@ -399,6 +399,21 @@ public class BrowserActivity extends Activity {
         tabsOverlay.setBackgroundColor(Ui.RAL7015);
         tabsOverlay.setVisibility(View.GONE);
         tabsOverlay.setClickable(true);
+
+        // vyvolání schované lišty (režim „Tlačítkem“)
+        barButton = new ImageView(this);
+        barButton.setImageResource(R.drawable.ic_arrow_back);
+        barButton.setRotation(90);
+        barButton.setColorFilter(Ui.TEXT);
+        barButton.setPadding(dp(11), dp(11), dp(11), dp(11));
+        android.graphics.drawable.GradientDrawable bb = Ui.round(0x592E3234, dp(22));
+        bb.setStroke(Math.max(1, dp(1)), 0x40FFFFFF);
+        barButton.setBackground(bb);
+        barButton.setVisibility(View.GONE);
+        barButton.setOnClickListener(v -> showBar());
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM | Gravity.END);
+        blp.setMargins(0, 0, dp(16), dp(16));
+        frame.addView(barButton, blp);
         frame.addView(tabsOverlay, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(frame);
@@ -413,6 +428,14 @@ public class BrowserActivity extends Activity {
                 tabsOverlay.setPadding(0, 0, 0, i.bottom);
                 // s klávesnicí se stránka zkrátí nad ni, ať je vidět pole, do kterého se píše
                 int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                FrameLayout.LayoutParams bl = (FrameLayout.LayoutParams) barButton.getLayoutParams();
+                bl.bottomMargin = dp(16) + i.bottom;
+                barButton.setLayoutParams(bl);
+                boolean up = ime > 0;
+                if (up != imeUp) {
+                    imeUp = up;
+                    v.post(this::applyBarVisibility);
+                }
                 FrameLayout.LayoutParams wl = (FrameLayout.LayoutParams) webHolder.getLayoutParams();
                 if (wl.bottomMargin != ime) {
                     wl.bottomMargin = ime;
@@ -640,6 +663,8 @@ public class BrowserActivity extends Activity {
         progress.setVisibility(t.progress < 100 && !isHome(t) ? View.VISIBLE : View.GONE);
         progress.setProgress(t.progress);
         closeFind();
+        mediaView = t.url != null && isMediaUrl(t.url);
+        applyBarVisibility();
         showBar();
         showUrl();
         updateHome();
@@ -1072,14 +1097,16 @@ public class BrowserActivity extends Activity {
 
     // ------------------------------------------------------------------ nastavení
 
-    private boolean prefHideBar = true, prefSwipe = true, prefSuggest = true, prefHistory = true;
+    private String barMode = "auto";
+    private boolean prefSwipe = true, prefSuggest = true, prefHistory = true;
 
     private void loadPrefs() {
-        prefHideBar = Prefs.hideBar(this);
+        barMode = Prefs.barMode(this);
         prefSwipe = Prefs.swipeTabs(this);
         prefSuggest = Prefs.suggest(this);
         prefHistory = Prefs.history(this);
-        if (!prefHideBar) showBar();
+        if ("fixed".equals(barMode)) showBar();
+        updateBarButton();
         Gecko.apply(this);
         // vyplňování ze správce hesel (systémová služba automatického vyplňování)
         // GeckoView sama důležitost pro automatické vyplňování nenastavuje – bez toho ji Android
@@ -1100,8 +1127,17 @@ public class BrowserActivity extends Activity {
 
     /** Rolování dolů lištu schová, nahoru (nebo návrat na začátek stránky) ji vrátí. */
     private void onPageScroll(int y, int dy) {
-        if (!prefHideBar) return;
+        if ("fixed".equals(barMode)) return;
         if (urlField.hasFocus() || findBar.getVisibility() == View.VISIBLE || swiping || fullScreen) return;
+        if ("button".equals(barMode)) {
+            // režim s tlačítkem: jakékoli rolování lištu schová, zpátky jen tlačítkem
+            scrollAcc += Math.abs(dy);
+            if (scrollAcc > dp(24)) {
+                scrollAcc = 0;
+                hideBar();
+            }
+            return;
+        }
         if (y <= 0) {
             scrollAcc = 0;
             showBar();
@@ -1122,6 +1158,7 @@ public class BrowserActivity extends Activity {
         barHidden = true;
         bottomBar.animate().cancel();
         bottomBar.animate().translationY(bottomBar.getHeight()).setDuration(180);
+        updateBarButton();
     }
 
     private void showBar() {
@@ -1131,6 +1168,42 @@ public class BrowserActivity extends Activity {
         if (findBar.getVisibility() == View.VISIBLE || fullScreen) return;
         toolbar.setVisibility(View.VISIBLE);
         bottomBar.animate().translationY(0).setDuration(180);
+        updateBarButton();
+    }
+
+    private ImageView barButton;
+    private boolean imeUp, mediaView;
+
+    /**
+     * Lišta úplně pryč: celá obrazovka, prohlížení fotky / videa (X), psaní do stránky
+     * (klávesnice nahoře, ale ne v adresním řádku ani v hledání).
+     */
+    private void applyBarVisibility() {
+        boolean typing = imeUp && !urlField.hasFocus() && findBar.getVisibility() != View.VISIBLE;
+        boolean gone = fullScreen || typing || (mediaView && findBar.getVisibility() != View.VISIBLE && !urlField.hasFocus());
+        bottomBar.setVisibility(gone ? View.GONE : View.VISIBLE);
+        updateBarButton();
+    }
+
+    /** Malé průhledné tlačítko vpravo dole – jen v režimu „Tlačítkem“, když je lišta schovaná. */
+    private void updateBarButton() {
+        if (barButton == null) return;
+        boolean show = "button".equals(barMode) && barHidden && bottomBar.getVisibility() == View.VISIBLE
+                && !fullScreen && tabsOverlay.getVisibility() != View.VISIBLE;
+        barButton.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    /** Fotka nebo video otevřené přes celou stránku (prohlížeč médií na X). */
+    private static boolean isMediaUrl(String url) {
+        try {
+            Uri u = Uri.parse(url);
+            String h = u.getHost();
+            if (h == null || !(h.equals("x.com") || h.endsWith(".x.com") || h.equals("twitter.com") || h.endsWith(".twitter.com"))) return false;
+            String p = u.getPath();
+            return p != null && p.matches(".*/(photo|video)/\\d+/?");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**
@@ -2034,6 +2107,13 @@ public class BrowserActivity extends Activity {
         // úvodní about:blank nové session nepřepíše adresu, která se teprve načítá
         if (HOME.equals(url) && !tab.started && !isHome(tab)) return;
         tab.url = url;
+        if (tab == current) {
+            boolean media = isMediaUrl(url);
+            if (media != mediaView) {
+                mediaView = media;
+                applyBarVisibility();
+            }
+        }
         String host = Uri.parse(url).getHost();
         if (host != null && !host.equals(tab.pageHost)) {
             tab.pageHost = host;
@@ -2298,10 +2378,10 @@ public class BrowserActivity extends Activity {
     private void setFullScreen(boolean full) {
         fullScreen = full;
         if (full) {
-            bottomBar.setVisibility(View.GONE);
             findBar.setVisibility(View.GONE);
+            applyBarVisibility();
         } else {
-            bottomBar.setVisibility(View.VISIBLE);
+            applyBarVisibility();
             barHidden = true;
             showBar();
         }

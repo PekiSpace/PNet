@@ -13,6 +13,7 @@ final class Prefs {
     static final String POPUPS = "popups";
     static final String TEXT_ZOOM = "text_zoom";
     static final String HIDE_BAR = "hide_bar";
+    static final String BAR_MODE = "bar_mode";   // fixed / auto / button
     static final String SWIPE_TABS = "swipe_tabs";
     static final String DESKTOP = "desktop";
     static final String RESTORE_TABS = "restore_tabs";
@@ -74,8 +75,11 @@ final class Prefs {
         return of(c).getInt(TEXT_ZOOM, 100);
     }
 
-    static boolean hideBar(Context c) {
-        return of(c).getBoolean(HIDE_BAR, true);
+    /** Spodní lišta: fixed = pořád vidět, auto = schová se při rolování dolů, button = schová se při rolování, vyvolá ji tlačítko. */
+    static String barMode(Context c) {
+        String m = of(c).getString(BAR_MODE, null);
+        if (m != null) return m;
+        return of(c).getBoolean(HIDE_BAR, true) ? "auto" : "fixed";
     }
 
     static boolean swipeTabs(Context c) {
