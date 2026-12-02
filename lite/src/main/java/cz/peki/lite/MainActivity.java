@@ -128,6 +128,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Sites.repairHidden(this);
         WebView.setWebContentsDebuggingEnabled(false);
         buildUi();
         loadPrefs();
@@ -1818,9 +1819,24 @@ public class MainActivity extends Activity {
             Sites.setNoBlock(this, host, !v);
             t.web.reload();
         }));
-        int hidden = Sites.hidden(this, host).size();
-        if (hidden > 0) {
-            c.addView(siteButton("Zobrazit schované prvky (" + hidden + ")", () -> {
+        List<String> rules = Sites.hidden(this, host);
+        if (!rules.isEmpty()) {
+            TextView rh = Ui.text(this, "Schované prvky – klepnutím pravidlo zrušíš:", 13, Ui.TEXT_DIM);
+            rh.setPadding(0, dp(12), 0, dp(4));
+            c.addView(rh);
+            for (String sel : rules) {
+                String last = sel.contains(">") ? sel.substring(sel.lastIndexOf('>') + 1).trim() : sel;
+                TextView r = Ui.text(this, "✕  " + last.replace("\\", "") + (sel.contains(">") ? "  (" + (sel.split(">").length) + " úrovní)" : ""), 13, Ui.TEXT);
+                r.setPadding(dp(4), dp(8), dp(4), dp(8));
+                r.setOnClickListener(v -> {
+                    Sites.removeHidden(this, host, sel);
+                    c.removeView(r);
+                    t.web.reload();
+                    toast("Pravidlo zrušeno");
+                });
+                c.addView(r);
+            }
+            if (rules.size() > 1) c.addView(siteButton("Zobrazit všechny schované prvky (" + rules.size() + ")", () -> {
                 Sites.clearHidden(this, host);
                 t.web.reload();
                 toast("Schované prvky jsou zpět");

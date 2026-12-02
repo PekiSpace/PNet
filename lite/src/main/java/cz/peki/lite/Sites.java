@@ -57,6 +57,27 @@ final class Sites {
         p(c).edit().putString("site:" + host + ":hide", String.join("\n", l)).apply();
     }
 
+    static void removeHidden(Context c, String host, String selector) {
+        List<String> l = hidden(c, host);
+        l.remove(selector);
+        if (l.isEmpty()) clearHidden(c, host);
+        else p(c).edit().putString("site:" + host + ":hide", String.join("\n", l)).apply();
+    }
+
+    /**
+     * Jednorázově: pryč krátká pravidla (jeden prvek, jen obecné třídy) – byla jedinečná jen v době
+     * výběru a později chytala i jiné prvky (na X všechny galerie fotek).
+     */
+    static void repairHidden(Context c) {
+        if (p(c).getBoolean("hide_repaired_1", false)) return;
+        for (String host : hiddenHosts(c)) {
+            for (String sel : hidden(c, host)) {
+                if (!sel.contains(">") && !sel.startsWith("#")) removeHidden(c, host, sel);
+            }
+        }
+        p(c).edit().putBoolean("hide_repaired_1", true).apply();
+    }
+
     static void clearHidden(Context c, String host) {
         p(c).edit().remove("site:" + host + ":hide").apply();
     }

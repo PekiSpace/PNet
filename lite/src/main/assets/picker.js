@@ -21,8 +21,8 @@
         if (same.length > 1) p += ":nth-of-type(" + (same.indexOf(e) + 1) + ")";
       }
       parts.unshift(p);
-      const sel = parts.join(" > ");
-      try { if (document.querySelectorAll(sel).length === 1) return sel; } catch (x) {}
+      // celá cesta až k <body> (nebo k prvku se stálým id): krátký selektor, který je teď jedinečný,
+      // by mohl později chytit i jiné prvky se stejnými obecnými třídami (galerie fotek na X)
       e = e.parentElement;
     }
     return parts.join(" > ");
