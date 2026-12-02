@@ -596,6 +596,14 @@ public class MainActivity extends Activity {
             tab = t;
         }
 
+        /** Diagnostika No ads X – jen ze stránek X, jen do paměti aplikace. */
+        @android.webkit.JavascriptInterface
+        public void log(String text) {
+            String u = tab.pageUrl != null ? tab.pageUrl : tab.url;
+            if (!isX(u)) return;
+            Diag.add(text);
+        }
+
         @android.webkit.JavascriptInterface
         public void hide(String selector) {
             main.post(() -> {
@@ -739,7 +747,12 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                 }
                 if (page != null && page.getHost() != null && Sites.noBlock(MainActivity.this, page.getHost())) return null;
-                return AdBlock.get(MainActivity.this).check(req.getUrl(), page);
+                WebResourceResponse r = AdBlock.get(MainActivity.this).check(req.getUrl(), page);
+                if (r != null && page != null && isX(page.toString())) {
+                    String path = req.getUrl().getPath();
+                    Diag.add("BLOKOVÁNO " + req.getUrl().getHost() + (path == null ? "" : path.length() > 60 ? path.substring(0, 60) + "…" : path));
+                }
+                return r;
             }
         });
         w.setWebChromeClient(new WebChromeClient() {
@@ -1672,6 +1685,7 @@ public class MainActivity extends Activity {
         if (page) row(card, R.drawable.ic_translate, isTranslated(current.url) ? "Původní stránka" : "Přeložit stránku",
                 () -> translate(current));
         if (!page) row(card, R.drawable.ic_history, "Historie", this::showHistory);
+        if (page && isX(current.url)) row(card, R.drawable.ic_list_alt, "Diagnostika reklam na X", this::showDiag);
         if (page) {
             View d = new View(this);
             d.setBackgroundColor(Ui.EDGE);
@@ -2178,6 +2192,51 @@ public class MainActivity extends Activity {
             r.run();
         });
         return b;
+    }
+
+    /** Co No ads X schoval a co blokování zastavilo na X – k dohledání omylem schovaných příspěvků. */
+    private void showDiag() {
+        Tab t = current;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(Ui.text(this, "SCHOVÁNO = příspěvek vzal No ads X jako reklamu (a proč). BLOKOVÁNO = požadavek zastavilo "
+                + "blokování reklam. NENAČTENO = obrázek v příspěvku se nenačetl. Vše jen v telefonu.", 12, Ui.TEXT_DIM));
+        String host = Uri.parse(t.url).getHost();
+        java.util.List<String> rules = host == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(Sites.hidden(this, host));
+        if (!rules.isEmpty()) {
+            TextView r = Ui.text(this, "Schované prvky (Schovat prvek) na " + host + ": " + String.join("  ·  ", rules), 12, Ui.TEXT);
+            r.setPadding(0, dp(8), 0, 0);
+            box.addView(r);
+        }
+        TextView log = Ui.text(this, Diag.size() == 0 ? "Zatím nic. Projeď X a otevři znovu." : Diag.text(), 12, Ui.TEXT);
+        log.setTextIsSelectable(true);
+        log.setTypeface(Typeface.MONOSPACE);
+        log.setPadding(dp(4), dp(8), dp(4), dp(8));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(log);
+        box.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout btns = new LinearLayout(this);
+        btns.setPadding(0, dp(10), 0, 0);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        bp.setMargins(dp(3), 0, dp(3), 0);
+        btns.addView(button("Ukázat schované", () -> {
+            if (popup != null) popup.dismiss();
+            t.web.evaluateJavascript("(function(){var c=document.documentElement.classList;c.toggle('pb-show');return c.contains('pb-show');})()",
+                    v -> toast("true".equals(v) ? "Schované reklamy jsou vidět průhledně s důvodem" : "Reklamy zase schované"));
+        }), bp);
+        btns.addView(button("Kopírovat", () -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("PNet Lite diagnostika X", Diag.text()));
+            toast("Zkopírováno");
+        }), new LinearLayout.LayoutParams(bp));
+        btns.addView(button("Vymazat", () -> {
+            Diag.clear();
+            toast("Diagnostika smazána");
+        }), new LinearLayout.LayoutParams(bp));
+        box.addView(btns);
+        Dialog d = sheet(box);
+        Window w = d.getWindow();
+        if (w != null) w.setLayout(-1, (int) (getResources().getDisplayMetrics().heightPixels * 0.8));
     }
 
     private void showHistory() {
