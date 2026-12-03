@@ -78,6 +78,22 @@ public class SettingsActivity extends Activity {
         blockInfo.setPadding(0, dp(6), 0, dp(6));
         c.addView(blockInfo);
         updateBlockInfo();
+        listsInfo = Ui.text(this, "", 13, Ui.TEXT);
+        listsInfo.setPadding(0, dp(4), 0, dp(6));
+        c.addView(listsInfo);
+        updateListsInfo();
+        button(c, "Aktualizovat seznamy filtrů teď", () -> {
+            Filters f = Filters.get(this);
+            if (f.busy()) {
+                toast("Seznamy se právě stahují");
+                return;
+            }
+            toast("Stahuji seznamy filtrů…");
+            f.updateNow(() -> runOnUiThread(() -> {
+                updateListsInfo();
+                toast("Seznamy aktualizované – platí od dalšího načtení stránky");
+            }));
+        });
         button(c, "Načíst vlastní seznam (hosts)", () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             startActivityForResult(i, REQ_HOSTS);
@@ -89,7 +105,10 @@ public class SettingsActivity extends Activity {
             updateBlockInfo();
             toast("Vlastní seznam smazán");
         });
-        note(c, "Blokuje se podle domén – vestavěný seznam reklamních a sledovacích serverů a k němu tvůj seznam ve formátu hosts nebo jedna doména na řádek. Rozšíření (uBO) WebView neumí.");
+        note(c, "Filtry jako v uBlocku: EasyList, EasyPrivacy, uBlock filters a EasyList Czech/Slovak – blokují požadavky "
+                + "a schovávají prvky reklam i s místem po nich. Stahují se samy jednou denně (jen ze serverů seznamů, nic se "
+                + "neodesílá). Skriptlety uBlocku (+js) a procedurální pravidla WebView spustit neumí. K tomu vestavěný seznam "
+                + "domén a tvůj seznam ve formátu hosts.");
 
         c = card("Stránky");
         toggle(c, "JavaScript", Prefs.js(this), v -> prefs.edit().putBoolean(Prefs.JS, v).apply());
@@ -201,6 +220,25 @@ public class SettingsActivity extends Activity {
             getWindow().setStatusBarColor(Ui.RAL7015);
             getWindow().setNavigationBarColor(Ui.RAL7015);
         }
+    }
+
+    private TextView listsInfo;
+
+    private void updateListsInfo() {
+        Filters f = Filters.get(this);
+        StringBuilder b = new StringBuilder();
+        java.text.DateFormat df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT);
+        for (String[] l : Filters.LISTS) {
+            long u = f.updated(l[0]);
+            b.append(l[1]).append(": ");
+            if (!f.file(l[0]).exists()) b.append("zatím nestaženo");
+            else b.append(f.rules(l[0])).append(" pravidel · ").append(u == 0 ? "?" : df.format(new java.util.Date(u)));
+            b.append('\n');
+        }
+        Filters.Engine e = f.engine();
+        if (e != null) b.append("Celkem ").append(e.netCount).append(" síťových a ").append(e.cosCount).append(" pravidel schovávání");
+        else b.append(f.busy() ? "Seznamy se načítají…" : "Filtry zatím nejsou načtené");
+        listsInfo.setText(b.toString().trim());
     }
 
     private void updateBlockInfo() {

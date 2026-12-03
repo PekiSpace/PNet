@@ -88,13 +88,26 @@ final class AdBlock {
         }
     }
 
-    /** Prázdná odpověď pro zablokovaný požadavek, jinak null (načte se normálně). */
-    WebResourceResponse check(Uri url, Uri page) {
+    /**
+     * Prázdná odpověď pro zablokovaný požadavek, jinak null (načte se normálně).
+     * Nejdřív vestavěný / vlastní seznam domén, pak filtry uBlocku (EasyList …), jsou-li stažené.
+     */
+    WebResourceResponse check(Uri url, Uri page, java.util.Map<String, String> headers) {
         String host = url.getHost();
         if (host == null) return null;
-        // web sám na reklamní doméně (otevřel jsi ho schválně) se neblokuje
-        if (page != null && host.equals(page.getHost())) return null;
-        if (!isAd(host)) return null;
+        String pageHost = page == null ? null : page.getHost();
+        Filters.Engine e = Filters.get(ctx).engine();
+        if (e != null && page != null && e.pageAllowed(page.toString())) return null;
+        // web sám na reklamní doméně (otevřel jsi ho schválně) se podle seznamu domén neblokuje
+        boolean hit = !host.equals(pageHost) && isAd(host);
+        if (!hit && e != null) {
+            String s = url.getScheme();
+            if ("http".equals(s) || "https".equals(s) || "ws".equals(s) || "wss".equals(s)) {
+                hit = e.shouldBlock(url.toString(), host, pageHost == null ? null : pageHost.toLowerCase(java.util.Locale.ROOT),
+                        Filters.requestType(url, headers));
+            }
+        }
+        if (!hit) return null;
         blocked++;
         return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
     }

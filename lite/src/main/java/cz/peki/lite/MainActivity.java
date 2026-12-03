@@ -86,8 +86,16 @@ public class MainActivity extends Activity {
         int progress = 100;
         boolean desktop, external, fromHome, pending;   // pending = obnovený panel, načte se až při zobrazení
         Tab parent;
-        ScriptHandler xads;
+        ScriptHandler xads, filters;
+        int filtersVersion;
         Bitmap thumb;
+        /** Naposledy zablokované adresy – podle nich se schovají prázdné obrázky a rámce po reklamách. */
+        final java.util.Set<String> blocked = java.util.Collections.newSetFromMap(new java.util.LinkedHashMap<String, Boolean>() {
+            @Override
+            protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> e) {
+                return size() > 400;
+            }
+        });
 
         boolean home() {
             return HOME.equals(url);
@@ -129,6 +137,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Sites.repairHidden(this);
+        // filtry uBlocku: načíst stažené, jednou denně stáhnout nové
+        Filters.get(this).start(() -> main.post(() -> {
+            for (Tab t : tabs) if (t.web != null) applyFilters(t, t.web);
+        }));
         WebView.setWebContentsDebuggingEnabled(false);
         buildUi();
         loadPrefs();
@@ -597,6 +609,15 @@ public class MainActivity extends Activity {
             tab = t;
         }
 
+        /** Byla tahle adresa zablokovaná? (obrázek / rámec po reklamě se pak schová) */
+        @android.webkit.JavascriptInterface
+        public boolean wasBlocked(String url) {
+            if (url == null) return false;
+            synchronized (tab.blocked) {
+                return tab.blocked.contains(url);
+            }
+        }
+
         /** Diagnostika No ads X – jen ze stránek X, jen do paměti aplikace. */
         @android.webkit.JavascriptInterface
         public void log(String text) {
@@ -692,6 +713,7 @@ public class MainActivity extends Activity {
                 t.pageUrl = url;
                 t.progress = 0;
                 if (t.xads == null && Prefs.xads(MainActivity.this) && isX(url)) view.evaluateJavascript(xads(), null);
+                applyFilters(t, view);
                 applySite(t, url);
                 injectHidden(view, url);
                 if (t == current) {
@@ -748,7 +770,12 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                 }
                 if (page != null && page.getHost() != null && Sites.noBlock(MainActivity.this, page.getHost())) return null;
-                WebResourceResponse r = AdBlock.get(MainActivity.this).check(req.getUrl(), page);
+                WebResourceResponse r = AdBlock.get(MainActivity.this).check(req.getUrl(), page, req.getRequestHeaders());
+                if (r != null) {
+                    synchronized (t.blocked) {
+                        t.blocked.add(req.getUrl().toString());
+                    }
+                }
                 if (r != null && page != null && isX(page.toString())) {
                     String path = req.getUrl().getPath();
                     Diag.add("BLOKOVÁNO " + req.getUrl().getHost() + (path == null ? "" : path.length() > 60 ? path.substring(0, 60) + "…" : path));
@@ -887,6 +914,7 @@ public class MainActivity extends Activity {
         }
         s.setUserAgentString(wantsDesktop(t, t.url) ? DESKTOP_UA : null);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, Prefs.thirdCookies(this));
+        applyFilters(t, w);
         // No ads X zapnuto / vypnuto v nastavení
         if (t.xads != null && !Prefs.xads(this)) {
             t.xads.remove();
@@ -894,6 +922,25 @@ public class MainActivity extends Activity {
         } else if (t.xads == null && Prefs.xads(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
                 t.xads = WebViewCompat.addDocumentStartJavaScript(w, xads(), X_ORIGINS);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static final Set<String> ALL_ORIGINS = java.util.Collections.singleton("*");
+
+    /** Obecná pravidla schovávání z filtrů na začátek každé stránky (po aktualizaci seznamů se vymění). */
+    private void applyFilters(Tab t, WebView w) {
+        Filters.Engine fe = Filters.get(this).engine();
+        boolean on = fe != null && Prefs.adblock(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+        if (t.filters != null && (!on || t.filtersVersion != fe.version)) {
+            t.filters.remove();
+            t.filters = null;
+        }
+        if (on && t.filters == null) {
+            try {
+                t.filters = WebViewCompat.addDocumentStartJavaScript(w, fe.genericScript, ALL_ORIGINS);
+                t.filtersVersion = fe.version;
             } catch (Exception ignored) {
             }
         }
@@ -922,6 +969,11 @@ public class MainActivity extends Activity {
     private void injectHidden(WebView view, String url) {
         String host = url == null ? null : Uri.parse(url).getHost();
         if (host == null) return;
+        Filters.Engine fe = Filters.get(this).engine();
+        if (fe != null && Prefs.adblock(this)) {
+            String h = host.toLowerCase(java.util.Locale.ROOT);
+            view.evaluateJavascript(Filters.siteScript(fe, h, Sites.noBlock(this, host) || fe.pageAllowed(url)), null);
+        }
         String css = Sites.hiddenCss(this, host);
         if (css.isEmpty()) return;
         String js = "(function(){var id='pnet-hidden';var s=document.getElementById(id);if(!s){s=document.createElement('style');s.id=id;"
