@@ -275,11 +275,13 @@ public class BrowserActivity extends Activity {
         unit.addView(urlRow, new LinearLayout.LayoutParams(-1, dp(52)));
 
         navBack = icon(R.drawable.ic_arrow_back, Ui.TEXT);
+        navBack.setContentDescription("Zpět");
         navBack.setOnClickListener(v -> handleBack());
         urlRow.addView(navBack, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         // štít = nastavení tohohle webu
         navShield = icon(R.drawable.ic_shield, Ui.TEXT);
+        navShield.setContentDescription("Nastavení webu");
         navShield.setOnClickListener(v -> {
             if (current == null || isHome(current) || current.pageHost == null) return;
             siteSettings(current, current.pageHost);
@@ -334,6 +336,7 @@ public class BrowserActivity extends Activity {
         urlRow.addView(urlField, ulp);
         // čtečka QR kódů – jen při psaní adresy
         qrButton = icon(R.drawable.ic_qr, Ui.TEXT);
+        qrButton.setContentDescription("Načíst QR kód");
         qrButton.setVisibility(View.GONE);
         qrButton.setOnClickListener(v -> startActivityForResult(new Intent(this, QrActivity.class), REQ_QR));
         urlRow.addView(qrButton, new LinearLayout.LayoutParams(dp(44), dp(40)));
@@ -344,6 +347,7 @@ public class BrowserActivity extends Activity {
         box.setCornerRadius(dp(5));
         box.setStroke(dp(2), Ui.TEXT);
         tabsButton.setBackground(box);
+        tabsButton.setContentDescription("Panely: 1");
         tabsButton.setOnClickListener(v -> showTabs());
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(26), dp(26));
         tlp.leftMargin = dp(8);
@@ -351,6 +355,7 @@ public class BrowserActivity extends Activity {
         urlRow.addView(tabsButton, tlp);
 
         ImageView menu = icon(R.drawable.ic_more_vert, Ui.TEXT);
+        menu.setContentDescription("Menu");
         menu.setOnClickListener(v -> showMenu());
         urlRow.addView(menu, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
@@ -694,6 +699,7 @@ public class BrowserActivity extends Activity {
     private void updateTabCount() {
         int n = tabs.size();
         tabsButton.setText(n > 99 ? ":D" : String.valueOf(n));
+        tabsButton.setContentDescription("Panely: " + n);
     }
 
     /** Náhled aktuálního panelu (zmenšený snímek stránky). */

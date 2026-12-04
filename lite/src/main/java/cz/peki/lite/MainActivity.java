@@ -294,12 +294,14 @@ public class MainActivity extends Activity {
         navBack.setImageResource(R.drawable.ic_arrow_back);
         navBack.setColorFilter(Ui.TEXT);
         navBack.setScaleType(ImageView.ScaleType.CENTER);
+        navBack.setContentDescription("Zpět");
         navBack.setOnClickListener(v -> handleBack());
         urlRow.addView(navBack, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         // štít = nastavení webu (písmo, blokování, schované prvky…)
         navShield = new ImageView(this);
         navShield.setImageResource(R.drawable.ic_shield);
+        navShield.setContentDescription("Nastavení webu");
         navShield.setColorFilter(Ui.TEXT);
         navShield.setScaleType(ImageView.ScaleType.CENTER);
         navShield.setOnClickListener(v -> {
@@ -358,6 +360,7 @@ public class MainActivity extends Activity {
         // čtečka QR kódů – jen při psaní adresy
         qrButton = new ImageView(this);
         qrButton.setImageResource(R.drawable.ic_qr);
+        qrButton.setContentDescription("Načíst QR kód");
         qrButton.setColorFilter(Ui.TEXT);
         qrButton.setPadding(dp(10), dp(10), dp(10), dp(10));
         qrButton.setVisibility(View.GONE);
@@ -369,6 +372,7 @@ public class MainActivity extends Activity {
         GradientDrawable tc = Ui.round(0x00000000, dp(7));
         tc.setStroke(dp(2), Ui.TEXT);
         tabsCount.setBackground(tc);
+        tabsCount.setContentDescription("Panely: 1");
         tabsCount.setOnClickListener(v -> showTabs());
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(28), dp(28));
         tlp.setMargins(dp(8), 0, dp(8), 0);
@@ -378,6 +382,7 @@ public class MainActivity extends Activity {
         menu.setImageResource(R.drawable.ic_more_vert);
         menu.setColorFilter(Ui.TEXT);
         menu.setPadding(dp(8), dp(8), dp(8), dp(8));
+        menu.setContentDescription("Menu");
         menu.setOnClickListener(v -> showMenu());
         urlRow.addView(menu, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
@@ -519,6 +524,7 @@ public class MainActivity extends Activity {
         updateHome();
         updateNav();
         tabsCount.setText(String.valueOf(tabs.size()));
+        tabsCount.setContentDescription("Panely: " + tabs.size());
         progress.setVisibility(t.progress < 100 && !t.home() ? View.VISIBLE : View.GONE);
     }
 
@@ -539,6 +545,7 @@ public class MainActivity extends Activity {
             switchTo(next);
         }
         tabsCount.setText(String.valueOf(tabs.size()));
+        tabsCount.setContentDescription("Panely: " + tabs.size());
     }
 
     private void load(Tab t, String url) {
@@ -1223,6 +1230,7 @@ public class MainActivity extends Activity {
             acts.add(() -> {
                 newTab(link);
                 tabsCount.setText(String.valueOf(tabs.size()));
+                tabsCount.setContentDescription("Panely: " + tabs.size());
                 toast("Otevřeno na pozadí");
             });
             items.add("Kopírovat odkaz");

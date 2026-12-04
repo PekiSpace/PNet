@@ -32,6 +32,21 @@ center() {   # $1 = regulární výraz pro atributy uzlu
         | awk '{ printf "%d %d", ($1+$3)/2, ($2+$4)/2 }'
 }
 
+# střed prvku s přesným textem nebo popisem (bez regulárních výrazů)
+center_fixed() {
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    adb exec-out cat /sdcard/ui.xml | tr '>' '\n' | grep -F "$1" | head -1 \
+        | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' \
+        | awk '{ printf "%d %d", ($1+$3)/2, ($2+$4)/2 }'
+}
+
+tap_fixed() {
+    local xy
+    xy=$(center_fixed "$1")
+    [ -n "$xy" ] && adb shell input tap $xy
+    [ -n "$xy" ]
+}
+
 tap_url() {
     local xy
     xy=$(center 'class="android.widget.EditText"')
@@ -119,12 +134,58 @@ run_app() {
     shot 11-nastojato
     alive "$PKG" || log "  ! po otočení aplikace neběží"
 
-    # náhodné ťukání (jen v aplikaci)
+    # všechny položky menu (⋮) na otevřené stránce
     adb shell am start -W -n "$PKG/$ACT" >/dev/null
-    sleep 3
-    adb shell monkey -p "$PKG" -s 42 --throttle 250 --pct-syskeys 2 --pct-appswitch 0 --pct-anyevent 0 -v 1200 \
-        > "$DIR/monkey.txt" 2>&1
-    log "  monkey: $(grep -E 'Monkey finished|// CRASH|// NOT RESPONDING|aborted' "$DIR/monkey.txt" | head -3 | tr '\n' ' ')"
+    sleep 2
+    go "example.com"
+    sleep 8
+    mkdir -p "$DIR/menu"
+    if tap_fixed 'content-desc="Menu"'; then
+        sleep 2
+        local SAVEDIR=$DIR
+        DIR="$DIR/menu"; shot 00-menu; DIR=$SAVEDIR
+        adb exec-out cat /sdcard/ui.xml | tr '>' '\n' | grep -o 'text="[^"]\+"' | sed 's/^text="//; s/"$//' \
+            | grep -vxE '[0-9]+|example\.com|PNet|PNet Lite' | head -30 > "$DIR/menu/polozky.txt"
+        adb shell input keyevent 4
+        sleep 1
+        local n=0
+        while IFS= read -r ITEM; do
+            n=$((n + 1))
+            case "$ITEM" in *"Přidat na plochu"*|*"Ukončit"*|*"Vymazat"*) log "  menu: přeskočeno „$ITEM“"; continue ;; esac
+            adb shell am start -W -n "$PKG/$ACT" >/dev/null
+            sleep 1
+            tap_fixed 'content-desc="Menu"' || { log "  ! menu nejde otevřít"; break; }
+            sleep 2
+            if tap_fixed "text=\"$ITEM\""; then
+                sleep 4
+                DIR="$SAVEDIR/menu"; shot "$(printf '%02d' $n)-$(echo "$ITEM" | tr -c 'A-Za-z0-9' '_' | cut -c1-30)"; DIR=$SAVEDIR
+                alive "$PKG" || log "  ! po „$ITEM“ aplikace neběží"
+                log "  menu „$ITEM“ → $(focus)"
+            else
+                log "  menu: „$ITEM“ nenalezeno"
+            fi
+            for k in 1 2 3; do
+                focus | grep -q "$ACT" && break
+                adb shell input keyevent 4
+                sleep 1
+            done
+            adb shell input keyevent 4      # případný otevřený dialog / hledání na stránce
+            sleep 1
+        done < "$DIR/menu/polozky.txt"
+    else
+        log "  ! tlačítko Menu nenalezeno"
+    fi
+
+    # náhodné ťukání po dávkách, vždy znovu v aplikaci (bez systémových kláves)
+    : > "$DIR/monkey.txt"
+    for seed in 1 2 3 4 5 6; do
+        adb shell am start -W -n "$PKG/$ACT" >/dev/null
+        sleep 2
+        adb shell monkey -p "$PKG" -s $seed --throttle 200 --pct-syskeys 0 --pct-appswitch 0 --pct-anyevent 0 -v 250 \
+            >> "$DIR/monkey.txt" 2>&1
+        alive "$PKG" || log "  ! po monkey (seed $seed) aplikace neběží"
+    done
+    log "  monkey: $(grep -cE '// CRASH' "$DIR/monkey.txt") pádů, $(grep -cE 'NOT RESPONDING' "$DIR/monkey.txt") zamrznutí"
     shot 12-po-monkey
 
     sleep 2
