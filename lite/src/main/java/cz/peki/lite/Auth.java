@@ -74,7 +74,7 @@ final class Auth {
                 public void onAuthenticationError(int code, CharSequence msg) {
                     active = false;
                     if (code != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED && code != BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                            && code != BiometricPrompt.BIOMETRIC_ERROR_NEGATIVE_BUTTON && msg != null) {
+                            && msg != null) {
                         Toast.makeText(a, msg, Toast.LENGTH_SHORT).show();
                     }
                     if (fail != null) fail.run();
