@@ -94,6 +94,8 @@ public class BrowserActivity extends Activity {
         double mediaDuration;
         boolean fromHome;           // web otevřený z úvodní stránky – Zpět na začátku historie vede zpátky na ni
         boolean started;            // už začala načítat skutečná stránka (ne úvodní about:blank)
+        int histIndex = -1, histSize; // poslední stav historie od Gecka
+        boolean homeExpected;       // úvodní stránka se načítá schválně (goHome / Zpět na ni v historii)
         String docLang;             // jazyk stránky (rozpozná Gecko)
         boolean translated;         // stránka je přeložená
         String state;               // historie panelu od Gecka (JSON) – pro obnovení po restartu
@@ -1992,6 +1994,7 @@ public class BrowserActivity extends Activity {
     /** Panel přejde na úvodní stránku (Rychlý přístup). */
     private void goHome(Tab t) {
         t.fromHome = false;
+        t.homeExpected = true;
         t.url = HOME;
         t.pageHost = null;
         if (t.session != null) t.session.loadUri(HOME);
@@ -2145,6 +2148,10 @@ public class BrowserActivity extends Activity {
         if (url == null) return;
         // úvodní about:blank nové session nepřepíše adresu, která se teprve načítá
         if (HOME.equals(url) && !tab.started && !isHome(tab)) return;
+        // Gecko při přepnutí procesu (hlavně Zpět na jiný web) nahlásí na okamžik about:blank –
+        // bez tohohle by problikla úvodní stránka; skutečný návrat na ni hlásí historie / goHome
+        if (HOME.equals(url) && !isHome(tab) && !tab.homeExpected) return;
+        if (HOME.equals(url)) tab.homeExpected = false;
         tab.url = url;
         if (tab == current) {
             boolean media = isMediaUrl(url);
@@ -2315,6 +2322,23 @@ public class BrowserActivity extends Activity {
 
         Hist(Tab tab) {
             this.tab = tab;
+        }
+
+        /** Zpět/vpřed na úvodní stránku v historii panelu: teprve tady je jisté, že to není jen přechodné about:blank. */
+        @Override
+        public void onHistoryStateChange(GeckoSession session, GeckoSession.HistoryDelegate.HistoryList list) {
+            if (list == null) return;
+            int i = list.getCurrentIndex(), n = list.size();
+            if (i < 0 || i >= n) return;
+            // jen pohyb v existující historii (Zpět/vpřed), ne nově přidaná stránka
+            boolean moved = n == tab.histSize && i != tab.histIndex;
+            tab.histIndex = i;
+            tab.histSize = n;
+            String u = list.get(i).getUri();
+            if (moved && HOME.equals(u) && !isHome(tab)) {
+                tab.homeExpected = true;
+                locationChanged(tab, u);
+            }
         }
 
         @Override
