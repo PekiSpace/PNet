@@ -50,7 +50,7 @@ jobs:
           APK=$(ls lite/build/outputs/apk/release/*.apk | head -1)
           echo "== $APK ($(du -h "$APK" | cut -f1))"
           "$AAPT2" dump permissions "$APK" | tee perms.txt
-          EXTRA=$(grep -oP "uses-permission: name='\K[^']+" perms.txt | grep -vxE "android.permission.(INTERNET|CAMERA|RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION)" || true)
+          EXTRA=$(grep -oP "uses-permission: name='\K[^']+" perms.txt | grep -vxE "android.permission.(INTERNET|CAMERA|RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|USE_BIOMETRIC)" || true)
           if [ -n "$EXTRA" ]; then
             echo "::error::PNet Lite obsahuje nečekaná oprávnění: $EXTRA"
             exit 1

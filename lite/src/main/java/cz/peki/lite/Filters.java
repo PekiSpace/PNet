@@ -207,7 +207,8 @@ final class Filters {
         byte party;             // 0 = jakékoli, 1 = jen vlastní, 2 = jen cizí
         String[] inc, exc;      // domain=
         boolean important;
-        int special;            // u výjimek: 1 = celá stránka ($document), 2 = bez obecného skrývání
+        int special;
+        String text;            // původní řádek pravidla (pro diagnostiku)            // u výjimek: 1 = celá stránka ($document), 2 = bez obecného skrývání
 
         boolean matches(String u, int hs, int he, int type, boolean third, String page) {
             if ((types & type) == 0) return false;
@@ -320,7 +321,10 @@ final class Filters {
         final List<String> generic = new ArrayList<>();
         final HashMap<String, List<String>> hide = new HashMap<>();
         final HashMap<String, Set<String>> unhide = new HashMap<>();
-        String genericScript;
+        /** Obecná pravidla podle třídy / id na začátku selektoru (vkládají se, jen když prvek na stránce je). */
+        final HashMap<String, List<String>> genKeyed = new HashMap<>();
+        /** Ostatní obecná pravidla (atributy apod.) – vkládají se vždy. */
+        final List<String> genComplex = new ArrayList<>();
         int netCount, cosCount;
 
         private volatile String lastPage;
@@ -348,7 +352,12 @@ final class Filters {
         }
 
         boolean shouldBlock(String url, String host, String pageHost, int type) {
-            if (host == null) return false;
+            return why(url, host, pageHost, type) != null;
+        }
+
+        /** Proč se požadavek blokuje (pravidlo), nebo null = neblokuje se. */
+        String why(String url, String host, String pageHost, int type) {
+            if (host == null) return null;
             String u = url.toLowerCase(Locale.ROOT);
             String h = host.toLowerCase(Locale.ROOT);
             int hs = u.indexOf("://");
@@ -359,27 +368,28 @@ final class Filters {
             int he = hs + h.length();
             if (!u.startsWith(h, hs)) {
                 hs = u.indexOf(h);
-                if (hs < 0) return false;
+                if (hs < 0) return null;
                 he = hs + h.length();
             }
             boolean third = pageHost != null && !base(h).equals(base(pageHost));
             Rule hit = null;
-            boolean hostHit = false;
+            String hostHit = null;
             for (String x = h; ; ) {
                 if (blockHosts.contains(x)) {
-                    hostHit = true;
+                    hostHit = x;
                     break;
                 }
                 int d = x.indexOf('.');
                 if (d < 0) break;
                 x = x.substring(d + 1);
             }
-            if (!hostHit) {
+            if (hostHit == null) {
                 hit = find(block, blockAny, u, hs, he, type, third, pageHost, false);
-                if (hit == null) return false;
-                if (hit.important) return true;
+                if (hit == null) return null;
+                if (hit.important) return hit.text;
             }
-            return find(allow, allowAny, u, hs, he, type, third, pageHost, false) == null;
+            if (find(allow, allowAny, u, hs, he, type, third, pageHost, false) != null) return null;
+            return hostHit != null ? "||" + hostHit + "^" : hit.text;
         }
 
         private static Rule find(HashMap<String, Rule[]> idx, Rule[] any, String u, int hs, int he, int type,
@@ -587,6 +597,7 @@ final class Filters {
             boolean exc = l.startsWith("@@");
             String s = exc ? l.substring(2) : l;
             String opts = null;
+            String raw = l;
             boolean isRegex = s.startsWith("/") && (s.endsWith("/") || s.lastIndexOf("/$") > 0);
             int dollar = isRegex ? s.lastIndexOf("/$") + 1 : s.lastIndexOf('$');
             if (isRegex && dollar == 0) dollar = -1;
@@ -595,6 +606,7 @@ final class Filters {
                 s = s.substring(0, dollar);
             }
             Rule r = new Rule();
+            r.text = raw;
             int types = 0, notTypes = 0;
             if (opts != null) {
                 for (String o : opts.split(",")) {
@@ -757,6 +769,11 @@ final class Filters {
             generic.removeAll(genericExc);
             e.generic.addAll(generic);
             e.genericSet.addAll(generic);
+            for (String sel : generic) {
+                String k = key(sel);
+                if (k == null) e.genComplex.add(sel);
+                else e.genKeyed.computeIfAbsent(k, x -> new ArrayList<>(1)).add(sel);
+            }
             e.hide.putAll(hide);
             e.unhide.putAll(unhide);
             e.netCount = blockHosts.size() + blockAny.size() + allowAny.size();
@@ -764,44 +781,82 @@ final class Filters {
             for (List<Rule> l : allow.values()) e.netCount += l.size();
             e.cosCount = generic.size();
             for (List<String> l : hide.values()) e.cosCount += l.size();
-            e.genericScript = genericScript(e);
             return e;
         }
     }
 
-    /**
-     * Skript na začátek každé stránky: obecná pravidla schovávání (každý selektor zvlášť, ať jeden
-     * neplatný nezruší ostatní) a schování zablokovaných obrázků a rámců, ať po nich nezůstane prázdné místo.
-     */
-    private static String genericScript(Engine e) {
-        StringBuilder css = new StringBuilder(e.generic.size() * 50);
-        for (String s : e.generic) css.append(s).append("{display:none!important}\n");
-        org.json.JSONArray no = new org.json.JSONArray();
-        for (String h : e.genericHideHosts) no.put(h);
-        return "(function(){if(window.__pnetGen)return;window.__pnetGen=1;"
-                + "var hide=function(el){try{el.style.setProperty('display','none','important')}catch(x){}};"
-                + "var blk=function(u){try{return u&&window.PNetLite&&PNetLite.wasBlocked(u)}catch(x){return false}};"
-                + "document.addEventListener('error',function(ev){var el=ev.target;if(el&&el.tagName==='IMG'&&blk(el.currentSrc||el.src))hide(el)},true);"
-                + "document.addEventListener('load',function(ev){var el=ev.target;if(el&&(el.tagName==='IFRAME'||el.tagName==='EMBED'||el.tagName==='OBJECT')&&blk(el.src||el.data))hide(el)},true);"
-                + "if(window!==window.top)return;var no=new Set(" + no + ");for(var h=location.hostname;h;){if(no.has(h))return;var i=h.indexOf('.');if(i<0)break;h=h.slice(i+1);}"
-                + "var st=document.createElement('style');st.id='pnet-gen';st.textContent=" + org.json.JSONObject.quote(css.toString()) + ";"
-                + "(document.head||document.documentElement).appendChild(st);})();";
+    /** Klíč selektoru (".trida" / "#id" na začátku, případně za názvem značky), nebo null. */
+    static String key(String sel) {
+        int n = sel.length(), i = 0;
+        while (i < n && (sel.charAt(i) >= 'a' && sel.charAt(i) <= 'z' || sel.charAt(i) >= 'A' && sel.charAt(i) <= 'Z' || sel.charAt(i) >= '0' && sel.charAt(i) <= '9')) i++;
+        if (i >= n) return null;
+        char c = sel.charAt(i);
+        if (c != '.' && c != '#') return null;
+        int s = i + 1, e = s;
+        while (e < n) {
+            char x = sel.charAt(e);
+            if (x >= 'a' && x <= 'z' || x >= 'A' && x <= 'Z' || x >= '0' && x <= '9' || x == '-' || x == '_') e++;
+            else break;
+        }
+        if (e == s) return null;
+        if (e < n && sel.charAt(e) == '\\') return null;     // escapovaný znak v názvu – nejde spolehlivě
+        // seznam selektorů oddělený čárkou by klíčem nešel – raději vždy
+        if (sel.indexOf(',') >= 0) return null;
+        return c + sel.substring(s, e);
     }
 
-    /** Skript pro konkrétní web: jeho pravidla schovávání a zrušení obecných pravidel, která tam mají výjimku. */
-    static String siteScript(Engine e, String host, boolean off) {
-        if (off) return "(function(){var g=document.getElementById('pnet-gen');if(g&&g.sheet)g.sheet.disabled=true;"
-                + "var s=document.getElementById('pnet-spec');if(s)s.remove();})()";
-        String[][] c = e.cosmetic(host);
+    /**
+     * Skript na začátek každé stránky (nezávisí na seznamech – pravidla si bere přes PNetLite):
+     * schování zablokovaných obrázků a rámců, styly webu a obecná pravidla jen pro třídy a id, které
+     * na stránce opravdu jsou (jako uBlock). Styly jsou adoptedStyleSheets – do DOM stránky nic nepřibude.
+     */
+    static final String START_SCRIPT = "(function(){if(window.__pnetCos)return;window.__pnetCos=1;"
+            + "var B=window.PNetLite;"
+            + "var hide=function(el){try{el.style.setProperty('display','none','important')}catch(x){}};"
+            + "var blk=function(u){try{return u&&B&&B.wasBlocked(u)}catch(x){return false}};"
+            + "document.addEventListener('error',function(ev){var el=ev.target;if(el&&el.tagName==='IMG'&&blk(el.currentSrc||el.src))hide(el)},true);"
+            + "document.addEventListener('load',function(ev){var el=ev.target;if(el&&(el.tagName==='IFRAME'||el.tagName==='EMBED'||el.tagName==='OBJECT')&&blk(el.src||el.data))hide(el)},true);"
+            + "if(window!==window.top||!B||!B.cos)return;"
+            + "var host=location.hostname,info;try{info=JSON.parse(B.cos(host))}catch(x){return}"
+            + "var sh;try{sh=new CSSStyleSheet()}catch(x){return}"
+            + "var attach=function(){try{var a=document.adoptedStyleSheets;if(a.indexOf(sh)<0)document.adoptedStyleSheets=a.concat([sh])}catch(x){}};"
+            + "var add=function(css){if(!css)return;var l=css.split('\\n');for(var i=0;i<l.length;i++){if(!l[i])continue;try{sh.insertRule(l[i],sh.cssRules.length)}catch(x){}}};"
+            + "window.__pnetSheet=sh;add(info.css);attach();"
+            + "if(!info.gen)return;"
+            + "var seen=new Set(),q=[],last=0,timer=0;"
+            + "var tok=function(t){if(!seen.has(t)){seen.add(t);q.push(t)}};"
+            + "var col=function(e){if(e.id&&typeof e.id==='string')tok('#'+e.id);var c=e.classList;if(c)for(var i=0;i<c.length;i++)tok('.'+c[i])};"
+            + "var scan=function(r){if(r.nodeType!==1)return;col(r);var a=r.querySelectorAll('[id],[class]');for(var i=0;i<a.length;i++)col(a[i])};"
+            + "var flush=function(){timer=0;last=Date.now();if(!q.length)return;var t=q.join(' ');q=[];try{add(B.cosGen(host,t))}catch(x){}attach()};"
+            + "var later=function(){if(!q.length||timer)return;var w=100-(Date.now()-last);if(w<=0)flush();else timer=setTimeout(flush,w)};"
+            + "new MutationObserver(function(ms){for(var i=0;i<ms.length;i++){var m=ms[i];"
+            + "if(m.type==='attributes'){if(m.target.nodeType===1)col(m.target)}else{var a=m.addedNodes;for(var j=0;j<a.length;j++)scan(a[j])}}later()})"
+            + ".observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['class','id']});"
+            + "if(document.documentElement)scan(document.documentElement);flush();"
+            + "document.addEventListener('DOMContentLoaded',function(){attach();if(document.documentElement)scan(document.documentElement);flush()},{once:true});"
+            + "})();";
+
+    /** Obecná pravidla s výjimkou na webu (#@#). */
+    static Set<String> genericOff(Engine e, String host) {
+        HashSet<String> off = new HashSet<>();
+        for (String x = host; x != null; ) {
+            Set<String> s = e.unhide.get(x);
+            if (s != null) off.addAll(s);
+            int d = x.indexOf('.');
+            x = d < 0 ? null : x.substring(d + 1);
+        }
+        return off;
+    }
+
+    /** CSS pro tokeny (".trida", "#id") nalezené na stránce – jedno pravidlo na řádek. */
+    static String genFor(Engine e, String tokens, Set<String> off) {
         StringBuilder css = new StringBuilder();
-        for (String s : c[0]) css.append(s).append("{display:none!important}\n");
-        org.json.JSONArray ex = new org.json.JSONArray();
-        for (String s : c[1]) ex.put(s);
-        return "(function(){var s=document.getElementById('pnet-spec');if(!s){s=document.createElement('style');s.id='pnet-spec';"
-                + "(document.head||document.documentElement).appendChild(s);}s.textContent=" + org.json.JSONObject.quote(css.toString()) + ";"
-                + "var ex=" + ex + ";if(!ex.length)return;var g=document.getElementById('pnet-gen');if(!g||!g.sheet||g.dataset.ex)return;g.dataset.ex=1;"
-                + "var t=new CSSStyleSheet(),n={};ex.forEach(function(x){try{t.insertRule(x+'{}',0);n[t.cssRules[0].selectorText]=1;t.deleteRule(0)}catch(z){}});"
-                + "var r=g.sheet.cssRules;for(var i=r.length-1;i>=0;i--)if(n[r[i].selectorText])g.sheet.deleteRule(i);})()";
+        for (String t : tokens.split(" ")) {
+            List<String> l = e.genKeyed.get(t);
+            if (l == null) continue;
+            for (String s : l) if (!off.contains(s)) css.append(s).append("{display:none!important}\n");
+        }
+        return css.toString();
     }
 
     /** Typ požadavku z hlaviček a přípony (WebView ho přímo neřekne). */
@@ -837,9 +892,18 @@ final class Filters {
             String p = path.toLowerCase(Locale.ROOT);
             if (p.endsWith(".js") || p.endsWith(".mjs")) return T_SCRIPT;
             if (p.endsWith(".css")) return T_CSS;
-            if (p.matches(".*\\.(png|jpe?g|gif|webp|svg|avif|ico|bmp)$")) return T_IMAGE;
-            if (p.matches(".*\\.(woff2?|ttf|otf|eot)$")) return T_FONT;
-            if (p.matches(".*\\.(mp4|webm|m3u8|mp3|ogg|m4a|ts)$")) return T_MEDIA;
+            int dot = p.lastIndexOf('.');
+            String ext = dot < 0 || p.indexOf('/', dot) >= 0 ? "" : p.substring(dot + 1);
+            switch (ext) {
+                case "png": case "jpg": case "jpeg": case "gif": case "webp": case "svg": case "avif": case "ico": case "bmp":
+                    return T_IMAGE;
+                case "woff": case "woff2": case "ttf": case "otf": case "eot":
+                    return T_FONT;
+                case "mp4": case "webm": case "m3u8": case "mp3": case "ogg": case "m4a": case "ts":
+                    return T_MEDIA;
+                default:
+                    break;
+            }
         }
         return T_UNKNOWN;
     }

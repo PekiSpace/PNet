@@ -86,16 +86,21 @@ public class MainActivity extends Activity {
         int progress = 100;
         boolean desktop, external, fromHome, pending;   // pending = obnovený panel, načte se až při zobrazení
         Tab parent;
-        ScriptHandler xads, filters;
-        int filtersVersion;
+        ScriptHandler xads, filters, logins;
+        /** Jméno z kroku přihlášení bez hesla (Google …) – použije se, když heslo přijde bez jména. */
+        volatile String lastUser;
+        volatile long lastUserAt;
         Bitmap thumb;
-        /** Naposledy zablokované adresy – podle nich se schovají prázdné obrázky a rámce po reklamách. */
-        final java.util.Set<String> blocked = java.util.Collections.newSetFromMap(new java.util.LinkedHashMap<String, Boolean>() {
+        /** Naposledy zablokované adresy a proč – podle nich se schovají prázdné obrázky a rámce po reklamách. */
+        final java.util.LinkedHashMap<String, String> blocked = new java.util.LinkedHashMap<String, String>() {
             @Override
-            protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> e) {
+            protected boolean removeEldestEntry(java.util.Map.Entry<String, String> e) {
                 return size() > 400;
             }
-        });
+        };
+        /** Obecná pravidla s výjimkou na aktuálním webu (počítá se jednou za stránku). */
+        volatile String cosHost;
+        volatile java.util.Set<String> cosOff;
 
         boolean home() {
             return HOME.equals(url);
@@ -138,9 +143,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         Sites.repairHidden(this);
         // filtry uBlocku: načíst stažené, jednou denně stáhnout nové
-        Filters.get(this).start(() -> main.post(() -> {
-            for (Tab t : tabs) if (t.web != null) applyFilters(t, t.web);
-        }));
+        Filters.get(this).start(null);
         WebView.setWebContentsDebuggingEnabled(false);
         buildUi();
         loadPrefs();
@@ -214,6 +217,18 @@ public class MainActivity extends Activity {
         saveTabs();
         for (Tab t : tabs) if (t.web != null && t != current) t.web.onPause();
         CookieManager.getInstance().flush();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Vault.onStart(this);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        Vault.onStop(this);
     }
 
     @Override
@@ -509,6 +524,7 @@ public class MainActivity extends Activity {
             webHolder.removeView(current.web);
         }
         current = t;
+        hideFillChip();
         if (t.web.getParent() == null) webHolder.addView(t.web, 0, new FrameLayout.LayoutParams(-1, -1));
         t.web.onResume();
         if (t.pending) {
@@ -621,15 +637,78 @@ public class MainActivity extends Activity {
         public boolean wasBlocked(String url) {
             if (url == null) return false;
             synchronized (tab.blocked) {
-                return tab.blocked.contains(url);
+                return tab.blocked.containsKey(url);
             }
         }
 
-        /** Diagnostika No ads X – jen ze stránek X, jen do paměti aplikace. */
+        /**
+         * Styly webu na začátku stránky: schované prvky (Schovat prvek), pravidla seznamů pro web
+         * a obecná pravidla bez klíče. on = blokování na webu běží, gen = vkládat obecná pravidla.
+         */
+        @android.webkit.JavascriptInterface
+        public String cos(String host) {
+            try {
+                if (host == null || host.isEmpty()) return "{}";
+                host = host.toLowerCase(java.util.Locale.ROOT);
+                Filters.Engine fe = Filters.get(MainActivity.this).engine();
+                boolean on = fe != null && Prefs.adblock(MainActivity.this) && !Sites.noBlock(MainActivity.this, host)
+                        && !fe.pageAllowed(tab.pageUrl);
+                boolean gen = on && !fe.genericHidden(host);
+                StringBuilder css = new StringBuilder(Sites.hiddenCss(MainActivity.this, host));
+                java.util.Set<String> off = on ? Filters.genericOff(fe, host) : java.util.Collections.<String>emptySet();
+                if (on) {
+                    // na X schovává reklamy No ads X (výška 1 px) – pravidla seznamů s display:none a :has()
+                    // tam rozhazují přeměřování příspěvků (problikávání) a zpomalují rolování
+                    boolean x = Prefs.xads(MainActivity.this) && isX("https://" + host + "/");
+                    if (!x) for (String sel : fe.cosmetic(host)[0]) css.append(sel).append("{display:none!important}\n");
+                    if (gen) for (String sel : fe.genComplex) if (!off.contains(sel)) css.append(sel).append("{display:none!important}\n");
+                }
+                tab.cosOff = off;
+                tab.cosHost = host;
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("on", on);
+                o.put("gen", gen);
+                o.put("css", css.toString());
+                return o.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        /** Obecná pravidla pro třídy a id, které se na stránce objevily (tokeny oddělené mezerou). */
+        @android.webkit.JavascriptInterface
+        public String cosGen(String host, String tokens) {
+            Filters.Engine fe = Filters.get(MainActivity.this).engine();
+            if (fe == null || tokens == null || host == null) return "";
+            String h = host.toLowerCase(java.util.Locale.ROOT);
+            java.util.Set<String> off = h.equals(tab.cosHost) && tab.cosOff != null ? tab.cosOff : Filters.genericOff(fe, h);
+            return Filters.genFor(fe, tokens, off);
+        }
+
+        /** Správce hesel: jméno z kroku přihlášení, kde ještě není heslo. */
+        @android.webkit.JavascriptInterface
+        public void loginUser(String user) {
+            if (user == null || user.isEmpty() || user.length() > 200) return;
+            tab.lastUser = user;
+            tab.lastUserAt = System.currentTimeMillis();
+        }
+
+        /** Správce hesel: stránka odeslala přihlášení – nabídnout uložení (web se bere z adresy panelu). */
+        @android.webkit.JavascriptInterface
+        public void loginSave(String user, String pass) {
+            if (pass == null || pass.isEmpty() || pass.length() > 500 || user != null && user.length() > 300) return;
+            main.post(() -> offerSave(tab, user, pass));
+        }
+
+        /** Správce hesel: klepnutí do pole jména / hesla – nabídnout vyplnění. */
+        @android.webkit.JavascriptInterface
+        public void loginFocus() {
+            main.post(() -> offerFill(tab));
+        }
+
+        /** Diagnostika (No ads X, Prozkoumat místo) – jen do paměti aplikace. */
         @android.webkit.JavascriptInterface
         public void log(String text) {
-            String u = tab.pageUrl != null ? tab.pageUrl : tab.url;
-            if (!isX(u)) return;
             Diag.add(text);
         }
 
@@ -719,10 +798,9 @@ public class MainActivity extends Activity {
                 t.url = url;
                 t.pageUrl = url;
                 t.progress = 0;
+                if (t == current) hideFillChip();
                 if (t.xads == null && Prefs.xads(MainActivity.this) && isX(url)) view.evaluateJavascript(xads(), null);
-                applyFilters(t, view);
                 applySite(t, url);
-                injectHidden(view, url);
                 if (t == current) {
                     progress.setVisibility(t.home() ? View.GONE : View.VISIBLE);
                     showUrl();
@@ -738,12 +816,13 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
-                injectHidden(view, url);
+                // starý WebView bez skriptů na začátku stránky – styly aspoň po prvním vykreslení
+                if (t.filters == null) view.evaluateJavascript(Filters.START_SCRIPT, null);
+                if (t.logins == null) view.evaluateJavascript(asset("logins.js"), null);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                injectHidden(view, url);
                 t.progress = 100;
                 if (t == current) {
                     progress.setVisibility(View.GONE);
@@ -776,18 +855,18 @@ public class MainActivity extends Activity {
                     page = Uri.parse(t.pageUrl);
                 } catch (Exception ignored) {
                 }
-                if (page != null && page.getHost() != null && Sites.noBlock(MainActivity.this, page.getHost())) return null;
-                WebResourceResponse r = AdBlock.get(MainActivity.this).check(req.getUrl(), page, req.getRequestHeaders());
-                if (r != null) {
-                    synchronized (t.blocked) {
-                        t.blocked.add(req.getUrl().toString());
-                    }
+                String ph = page == null ? null : page.getHost();
+                if (ph != null && (Sites.noBlock(MainActivity.this, ph) || Sites.isAllowed(MainActivity.this, ph, req.getUrl().getHost()))) return null;
+                String why = AdBlock.get(MainActivity.this).check(req.getUrl(), page, req.getRequestHeaders());
+                if (why == null) return null;
+                synchronized (t.blocked) {
+                    t.blocked.put(req.getUrl().toString(), why);
                 }
-                if (r != null && page != null && isX(page.toString())) {
+                if (page != null && isX(page.toString())) {
                     String path = req.getUrl().getPath();
                     Diag.add("BLOKOVÁNO " + req.getUrl().getHost() + (path == null ? "" : path.length() > 60 ? path.substring(0, 60) + "…" : path));
                 }
-                return r;
+                return AdBlock.empty();
             }
         });
         w.setWebChromeClient(new WebChromeClient() {
@@ -887,6 +966,12 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                t.logins = WebViewCompat.addDocumentStartJavaScript(w, asset("logins.js"), ALL_ORIGINS);
+            } catch (Exception ignored) {
+            }
+        }
         return w;
     }
 
@@ -936,20 +1021,15 @@ public class MainActivity extends Activity {
 
     private static final Set<String> ALL_ORIGINS = java.util.Collections.singleton("*");
 
-    /** Obecná pravidla schovávání z filtrů na začátek každé stránky (po aktualizaci seznamů se vymění). */
+    /**
+     * Skript na začátek každé stránky (všechny weby i rámce): styly webu a obecná pravidla podle toho,
+     * co na stránce je. Pravidla si bere ze seznamů přes PNetLite, takže se po aktualizaci nemusí měnit.
+     */
     private void applyFilters(Tab t, WebView w) {
-        Filters.Engine fe = Filters.get(this).engine();
-        boolean on = fe != null && Prefs.adblock(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
-        if (t.filters != null && (!on || t.filtersVersion != fe.version)) {
-            t.filters.remove();
-            t.filters = null;
-        }
-        if (on && t.filters == null) {
-            try {
-                t.filters = WebViewCompat.addDocumentStartJavaScript(w, fe.genericScript, ALL_ORIGINS);
-                t.filtersVersion = fe.version;
-            } catch (Exception ignored) {
-            }
+        if (t.filters != null || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+        try {
+            t.filters = WebViewCompat.addDocumentStartJavaScript(w, Filters.START_SCRIPT, ALL_ORIGINS);
+        } catch (Exception ignored) {
         }
     }
 
@@ -970,22 +1050,6 @@ public class MainActivity extends Activity {
             t.web.stopLoading();
             t.web.loadUrl(url);
         }
-    }
-
-    /** Schované prvky webu jako styl (vloží se znovu na začátku, po vykreslení i na konci načítání). */
-    private void injectHidden(WebView view, String url) {
-        String host = url == null ? null : Uri.parse(url).getHost();
-        if (host == null) return;
-        Filters.Engine fe = Filters.get(this).engine();
-        if (fe != null && Prefs.adblock(this)) {
-            String h = host.toLowerCase(java.util.Locale.ROOT);
-            view.evaluateJavascript(Filters.siteScript(fe, h, Sites.noBlock(this, host) || fe.pageAllowed(url)), null);
-        }
-        String css = Sites.hiddenCss(this, host);
-        if (css.isEmpty()) return;
-        String js = "(function(){var id='pnet-hidden';var s=document.getElementById(id);if(!s){s=document.createElement('style');s.id=id;"
-                + "(document.head||document.documentElement).appendChild(s);}s.textContent=" + org.json.JSONObject.quote(css) + ";})();";
-        view.evaluateJavascript(js, null);
     }
 
     private String asset(String name) {
@@ -1758,7 +1822,8 @@ public class MainActivity extends Activity {
         if (page) row(card, R.drawable.ic_translate, isTranslated(current.url) ? "Původní stránka" : "Přeložit stránku",
                 () -> translate(current));
         if (!page) row(card, R.drawable.ic_history, "Historie", this::showHistory);
-        if (page && isX(current.url)) row(card, R.drawable.ic_list_alt, "Diagnostika reklam na X", this::showDiag);
+        row(card, R.drawable.ic_key, "Hesla", () -> startActivity(new Intent(this, PasswordsActivity.class)));
+        if (page) row(card, R.drawable.ic_list_alt, "Diagnostika blokování", this::showDiag);
         if (page) {
             View d = new View(this);
             d.setBackgroundColor(Ui.EDGE);
@@ -2282,49 +2347,265 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    /** Co No ads X schoval a co blokování zastavilo na X – k dohledání omylem schovaných příspěvků. */
+    // ------------------------------------------------------------------ správce hesel
+
+    private Runnable pendingSave;
+    private TextView fillChip;
+    private final Runnable hideChip = this::hideFillChip;
+
+    private static String hostOf(String url) {
+        try {
+            String h = Uri.parse(url).getHost();
+            return h == null ? null : h.toLowerCase(java.util.Locale.ROOT);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Přihlášení odeslané stránkou: po chvilce (poslední hodnoty) nabídnout uložení. */
+    private void offerSave(Tab t, String user, String pass) {
+        if (!Prefs.pwSave(this)) return;
+        String host = hostOf(t.pageUrl);
+        if (host == null || Vault.get(this).never().contains(host)) return;
+        String u = user == null ? "" : user.trim();
+        if (u.isEmpty() && t.lastUser != null && System.currentTimeMillis() - t.lastUserAt < 10 * 60 * 1000) u = t.lastUser;
+        String name = u;
+        if (pendingSave != null) main.removeCallbacks(pendingSave);
+        pendingSave = () -> {
+            pendingSave = null;
+            Vault v = Vault.get(this);
+            // bez zámku jde hned poznat, že je heslo už uložené
+            if (!v.lockOn() || v.unlocked()) {
+                try {
+                    for (Vault.Login l : v.forHost(host)) {
+                        if (l.host.equals(host) && l.user.equals(name) && l.pass.equals(pass)) return;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            showSave(host, name, pass);
+        };
+        main.postDelayed(pendingSave, 1200);
+    }
+
+    private void showSave(String host, String user, String pass) {
+        if (isFinishing()) return;
+        LinearLayout c = card();
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView key = new ImageView(this);
+        key.setImageResource(R.drawable.ic_key);
+        key.setColorFilter(Ui.TEXT);
+        head.addView(key, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        TextView title = Ui.text(this, "Uložit heslo?", 18, Ui.TEXT);
+        title.setPadding(dp(12), 0, 0, 0);
+        head.addView(title);
+        c.addView(head);
+        TextView info = Ui.text(this, displayUrl(host) + "\n" + (user.isEmpty() ? "(bez jména)" : user) + "\n"
+                + "••••••••", 15, Ui.TEXT_DIM);
+        info.setPadding(0, dp(10), 0, dp(4));
+        c.addView(info);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(46));
+        bp.topMargin = dp(8);
+        c.addView(button("Uložit", () -> Auth.run(this, "Uložit heslo pro " + host, () -> {
+            int r = Vault.get(this).put(host, user, pass);
+            toast(r == 0 ? "Heslo už je uložené" : r == 1 ? "Heslo uloženo" : "Heslo změněno");
+        }, null)), bp);
+        LinearLayout row = new LinearLayout(this);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        hp.setMargins(0, dp(8), dp(4), 0);
+        row.addView(button("Nikdy tady", () -> {
+            Vault.get(this).setNever(host, true);
+            toast("Na " + host + " se hesla nebudou nabízet k uložení");
+        }), hp);
+        LinearLayout.LayoutParams hp2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        hp2.setMargins(dp(4), dp(8), 0, 0);
+        row.addView(button("Teď ne", () -> { }), hp2);
+        c.addView(row);
+        sheet(c);
+    }
+
+    /** Klepnutí do pole přihlášení: když jsou pro web uložená hesla, ukáže nahoře „Vyplnit přihlášení“. */
+    private void offerFill(Tab t) {
+        if (t != current || popup != null) return;
+        String host = hostOf(t.pageUrl);
+        if (host == null || !Vault.get(this).hasFor(host)) return;
+        if (fillChip == null) {
+            fillChip = Ui.text(this, "", 15, Ui.TEXT);
+            fillChip.setGravity(Gravity.CENTER_VERTICAL);
+            fillChip.setCompoundDrawablePadding(dp(10));
+            android.graphics.drawable.Drawable d = getDrawable(R.drawable.ic_key);
+            if (d != null) {
+                d = d.mutate();
+                d.setTint(Ui.TEXT);
+                d.setBounds(0, 0, dp(22), dp(22));
+                fillChip.setCompoundDrawables(d, null, null, null);
+            }
+            fillChip.setPadding(dp(16), dp(10), dp(18), dp(10));
+            fillChip.setBackground(Ui.edged(this, Ui.RAL7021, dp(22)));
+            fillChip.setElevation(dp(6));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = dp(10);
+            webHolder.addView(fillChip, lp);
+        }
+        fillChip.setText("Vyplnit přihlášení");
+        fillChip.setOnClickListener(v -> {
+            hideFillChip();
+            fill(t, host);
+        });
+        fillChip.setVisibility(View.VISIBLE);
+        fillChip.bringToFront();
+        main.removeCallbacks(hideChip);
+        main.postDelayed(hideChip, 15000);
+    }
+
+    private void hideFillChip() {
+        if (fillChip != null) fillChip.setVisibility(View.GONE);
+        main.removeCallbacks(hideChip);
+    }
+
+    private void fill(Tab t, String host) {
+        Auth.run(this, "Vyplnit přihlášení na " + host, () -> {
+            List<Vault.Login> list = Vault.get(this).forHost(host);
+            if (list.isEmpty()) {
+                toast("Pro " + host + " není uložené žádné heslo");
+                return;
+            }
+            if (list.size() == 1) {
+                fillWith(t, host, list.get(0));
+                return;
+            }
+            String[] names = new String[list.size()];
+            for (int i = 0; i < names.length; i++) {
+                Vault.Login l = list.get(i);
+                names[i] = (l.user.isEmpty() ? "(bez jména)" : l.user) + (l.host.equals(host) ? "" : "  ·  " + l.host);
+            }
+            new AlertDialog.Builder(this).setTitle("Přihlásit jako")
+                    .setItems(names, (d, w) -> fillWith(t, host, list.get(w)))
+                    .show();
+        }, null);
+    }
+
+    private static final String FILL_JS = "(function(H,U,P){if(location.hostname!==H)return false;"
+            + "var vis=function(e){var r=e.getBoundingClientRect();return r.width>0&&r.height>0};"
+            + "var set=function(e,v){try{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v)}catch(x){e.value=v}"
+            + "e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))};"
+            + "var tl=function(e){var t=(e.type||'text').toLowerCase();return t==='text'||t==='email'||t==='tel'};"
+            + "var a=document.activeElement;var pws=Array.prototype.filter.call(document.querySelectorAll('input[type=password]'),vis);"
+            + "var pw=a&&a.tagName==='INPUT'&&(a.type||'').toLowerCase()==='password'?a:(pws[0]||null);var user=null;"
+            + "if(pw){var ins=(pw.form||document).querySelectorAll('input');for(var i=0;i<ins.length;i++){var e=ins[i];if(e===pw)break;if(tl(e)&&vis(e))user=e}}"
+            + "else if(a&&a.tagName==='INPUT'&&tl(a))user=a;else user=document.querySelector('input[autocomplete~=username],input[type=email]');"
+            + "if(user&&U&&!user.readOnly&&!user.disabled)set(user,U);if(pw&&P)set(pw,P);if(pw)pw.focus();return !!(pw||user)})";
+
+    private void fillWith(Tab t, String host, Vault.Login l) {
+        if (t.web == null) return;
+        String js = FILL_JS + "(" + org.json.JSONObject.quote(host) + "," + org.json.JSONObject.quote(l.user) + ","
+                + org.json.JSONObject.quote(l.pass) + ")";
+        t.web.evaluateJavascript(js, v -> {
+            if (!"true".equals(v)) toast("Pole pro přihlášení se nenašlo");
+        });
+        Vault.get(this).used(l);
+    }
+
+    /**
+     * Diagnostika blokování na tomhle panelu: co se zablokovalo a kterým pravidlem (klepnutím doménu
+     * na webu povolíš), Prozkoumat místo (co schovává prvek), na X i záznam No ads X. Vše jen v telefonu.
+     */
     private void showDiag() {
         Tab t = current;
+        String host = Uri.parse(t.url).getHost();
+        boolean x = isX(t.url);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(Ui.text(this, "SCHOVÁNO = příspěvek vzal No ads X jako reklamu (a proč). BLOKOVÁNO = požadavek zastavilo "
-                + "blokování reklam. NENAČTENO = obrázek v příspěvku se nenačetl. Vše jen v telefonu.", 12, Ui.TEXT_DIM));
-        String host = Uri.parse(t.url).getHost();
-        java.util.List<String> rules = host == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(Sites.hidden(this, host));
-        if (!rules.isEmpty()) {
-            TextView r = Ui.text(this, "Schované prvky (Schovat prvek) na " + host + ": " + String.join("  ·  ", rules), 12, Ui.TEXT);
-            r.setPadding(0, dp(8), 0, 0);
-            box.addView(r);
+        box.addView(Ui.text(this, "Zablokované požadavky na panelu (nejnovější nahoře) – klepnutím doménu na tomhle webu povolíš. "
+                + "Prozkoumat místo ukáže, co na stránce schovává prvek nebo proč chybí obrázek.", 12, Ui.TEXT_DIM));
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        if (host != null) {
+            for (String d : Sites.allowed(this, host)) {
+                TextView r = Ui.text(this, "✓ povoleno: " + d + "  (klepni = zase blokovat)", 13, Ui.TEXT);
+                r.setPadding(dp(4), dp(8), dp(4), dp(8));
+                r.setOnClickListener(v -> {
+                    Sites.setAllowed(this, host, d, false);
+                    if (popup != null) popup.dismiss();
+                    t.web.reload();
+                    toast(d + " se na " + host + " zase blokuje");
+                });
+                list.addView(r);
+            }
         }
-        TextView log = Ui.text(this, Diag.size() == 0 ? "Zatím nic. Projeď X a otevři znovu." : Diag.text(), 12, Ui.TEXT);
-        log.setTextIsSelectable(true);
-        log.setTypeface(Typeface.MONOSPACE);
-        log.setPadding(dp(4), dp(8), dp(4), dp(8));
+        java.util.List<java.util.Map.Entry<String, String>> blocked;
+        synchronized (t.blocked) {
+            blocked = new java.util.ArrayList<>(t.blocked.entrySet());
+        }
+        java.util.Collections.reverse(blocked);
+        StringBuilder copy = new StringBuilder();
+        int n = 0;
+        for (java.util.Map.Entry<String, String> e : blocked) {
+            String u = e.getKey();
+            copy.append(u).append("\n   ").append(e.getValue()).append('\n');
+            if (n++ >= 150) continue;
+            String rh = Uri.parse(u).getHost();
+            String path = Uri.parse(u).getPath();
+            if (path != null && path.length() > 50) path = path.substring(0, 50) + "…";
+            TextView r = Ui.text(this, rh + (path == null ? "" : path) + "\n   " + e.getValue(), 12, Ui.TEXT);
+            r.setTypeface(Typeface.MONOSPACE);
+            r.setPadding(dp(4), dp(6), dp(4), dp(6));
+            if (host != null && rh != null) r.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("Povolit " + rh + "?")
+                    .setMessage("Na " + host + " se požadavky na " + rh + " přestanou blokovat. Zrušit jde tady v diagnostice.")
+                    .setPositiveButton("Povolit", (dd, w) -> {
+                        Sites.setAllowed(this, host, rh, true);
+                        if (popup != null) popup.dismiss();
+                        t.web.reload();
+                    })
+                    .setNegativeButton("Zrušit", null)
+                    .show());
+            list.addView(r);
+        }
+        if (blocked.isEmpty()) list.addView(Ui.text(this, "Na tomhle panelu se zatím nic nezablokovalo.", 13, Ui.TEXT));
+        if (Diag.size() > 0) {
+            TextView h = Ui.text(this, x ? "No ads X a Prozkoumat místo:" : "Prozkoumat místo:", 13, Ui.TEXT_DIM);
+            h.setPadding(0, dp(12), 0, dp(4));
+            list.addView(h);
+            TextView log = Ui.text(this, Diag.text(), 12, Ui.TEXT);
+            log.setTextIsSelectable(true);
+            log.setTypeface(Typeface.MONOSPACE);
+            log.setPadding(dp(4), 0, dp(4), dp(8));
+            list.addView(log);
+        }
         ScrollView sv = new ScrollView(this);
-        sv.addView(log);
-        box.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        sv.addView(list);
+        LinearLayout.LayoutParams svp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        svp.topMargin = dp(8);
+        box.addView(sv, svp);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, dp(46));
         ip.setMargins(dp(3), dp(10), dp(3), 0);
         box.addView(button("Prozkoumat místo na stránce", () -> {
             t.web.evaluateJavascript(asset("inspect.js"), null);
-            toast("Klepni na prázdné místo v příspěvku, pak otevři diagnostiku znovu");
+            toast("Klepni na místo na stránce, pak otevři diagnostiku znovu");
         }), ip);
         LinearLayout btns = new LinearLayout(this);
         btns.setPadding(0, dp(10), 0, 0);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(46), 1f);
         bp.setMargins(dp(3), 0, dp(3), 0);
-        btns.addView(button("Ukázat schované", () -> {
+        if (x) btns.addView(button("Ukázat schované", () -> {
             if (popup != null) popup.dismiss();
             t.web.evaluateJavascript("(function(){var c=document.documentElement.classList;c.toggle('pb-show');return c.contains('pb-show');})()",
                     v -> toast("true".equals(v) ? "Schované reklamy jsou vidět průhledně s důvodem" : "Reklamy zase schované"));
         }), bp);
         btns.addView(button("Kopírovat", () -> {
             android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("PNet Lite diagnostika X", Diag.text()));
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("PNet Lite diagnostika",
+                    t.url + "\n\nZABLOKOVÁNO:\n" + copy + "\nZÁZNAM:\n" + Diag.text()));
             toast("Zkopírováno");
         }), new LinearLayout.LayoutParams(bp));
         btns.addView(button("Vymazat", () -> {
             Diag.clear();
+            synchronized (t.blocked) {
+                t.blocked.clear();
+            }
             toast("Diagnostika smazána");
         }), new LinearLayout.LayoutParams(bp));
         box.addView(btns);

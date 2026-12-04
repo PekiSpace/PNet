@@ -25,6 +25,27 @@
     if (e.tagName === "IFRAME") s += " src:" + clip(e.src, 80);
     return s;
   };
+  // odkud se bere display:none – pravidlo PNetu (filtry, Schovat prvek), nebo styl webu?
+  const source = (e) => {
+    if (e.style && e.style.display === "none") return "inline styl";
+    const hits = [];
+    const scanRules = (rules, sheet) => {
+      for (const r of rules) {
+        if (r.cssRules && !r.selectorText) { try { scanRules(r.cssRules, sheet + " " + clip(r.conditionText || r.media && r.media.mediaText || "", 40)); } catch (x) {} continue; }
+        if (!r.selectorText || !r.style || r.style.display !== "none") continue;
+        try { if (e.matches(r.selectorText)) hits.push(sheet + ": " + clip(r.selectorText, 200)); } catch (x) {}
+      }
+    };
+    for (const sh of document.styleSheets) {
+      const owner = sh.ownerNode && sh.ownerNode.id ? "#" + sh.ownerNode.id : (sh.href ? clip(sh.href, 50) : "style");
+      try { scanRules(sh.cssRules, owner); } catch (x) { }
+    }
+    try {
+      for (const sh of document.adoptedStyleSheets) scanRules(sh.cssRules, sh === window.__pnetSheet ? "PNet (filtry / Schovat prvek)" : "adopted");
+    } catch (x) { }
+    return hits.length ? hits.join(" | ") : "pravidlo nenalezeno";
+  };
+
   const old = document.getElementById("pb-inspect");
   if (old) old.remove();
   const tip = document.createElement("div");
@@ -60,23 +81,6 @@
         log("médium " + (++n) + ": " + desc(m));
       }
       if (n === 0) log("v příspěvku není žádný obrázek ani video");
-      // odkud se bere display:none – pravidlo PNetu (Schovat prvek), nebo styl X?
-      const source = (e) => {
-        if (e.style && e.style.display === "none") return "inline styl";
-        const hits = [];
-        const scanRules = (rules, sheet) => {
-          for (const r of rules) {
-            if (r.cssRules && !r.selectorText) { try { scanRules(r.cssRules, sheet + " " + clip(r.conditionText || r.media && r.media.mediaText || "", 40)); } catch (x) {} continue; }
-            if (!r.selectorText || !r.style || r.style.display !== "none") continue;
-            try { if (e.matches(r.selectorText)) hits.push(sheet + ": " + clip(r.selectorText, 200)); } catch (x) {}
-          }
-        };
-        for (const sh of document.styleSheets) {
-          const owner = sh.ownerNode && sh.ownerNode.id ? "#" + sh.ownerNode.id : (sh.href ? clip(sh.href, 50) : "style");
-          try { scanRules(sh.cssRules, owner); } catch (x) { }
-        }
-        return hits.length ? hits.join(" | ") : "pravidlo nenalezeno";
-      };
       for (const e of art.querySelectorAll("*")) if (getComputedStyle(e).display === "none")
         log("display:none: " + desc(e) + " · ZDROJ: " + source(e) + " · " + clip(e.outerHTML, 160));
       // co je uvnitř prázdného místa: strom pod prstem (do hloubky, max. 40 prvků)
@@ -94,8 +98,29 @@
       walk(box, 0);
       log("strom pod prstem (" + box.querySelectorAll("*").length + " prvků):\n" + rows.join("\n"));
       log("html: " + clip(box.outerHTML, 500));
-    } else {
-      log("klepnutí mimo příspěvek");
+    } else if (top) {
+      // obecný web: kus stránky kolem prstu (o dvě úrovně výš), schované prvky a obrázky v něm
+      let box = top;
+      for (let i = 0; i < 2 && box.parentElement && box.parentElement !== document.body; i++) box = box.parentElement;
+      const chain = [];
+      for (let e = top; e && chain.length < 10; e = e.parentElement) chain.push(desc(e) + (e.className && typeof e.className === "string" ? " ." + clip(e.className, 60).replace(/ /g, ".") : ""));
+      log("cesta: " + chain.join("  <  "));
+      let n = 0;
+      for (const e of box.querySelectorAll("*")) {
+        if (n >= 20) break;
+        const cs = getComputedStyle(e);
+        if (cs.display === "none" || cs.visibility === "hidden") { n++; log("schované: " + desc(e) + " · ZDROJ: " + source(e) + " · " + clip(e.outerHTML, 160)); }
+      }
+      let m = 0;
+      for (const e of box.querySelectorAll("img, picture source, video, iframe")) {
+        if (m >= 12) break;
+        m++;
+        log("médium " + m + ": " + desc(e) + (e.tagName === "SOURCE" ? " srcset:" + clip(e.srcset, 100) : "")
+          + (e.getAttribute && e.getAttribute("data-src") ? " data-src:" + clip(e.getAttribute("data-src"), 80) : "")
+          + " · " + clip(e.outerHTML, 200));
+      }
+      if (!m) log("v okolí není žádný obrázek ani video");
+      log("html: " + clip(box.outerHTML, 800));
     }
     log("=== konec");
   };

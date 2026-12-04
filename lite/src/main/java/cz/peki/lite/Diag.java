@@ -5,7 +5,7 @@ import java.util.ArrayDeque;
 import java.util.Date;
 import java.util.Locale;
 
-/** Diagnostika blokování na X – jen v paměti aplikace, nic se neukládá ani neodesílá. */
+/** Diagnostika (No ads X, Prozkoumat místo) – jen v paměti aplikace, nic se neukládá ani neodesílá. */
 final class Diag {
     private static final int MAX = 300;
     private static final ArrayDeque<String> lines = new ArrayDeque<>();

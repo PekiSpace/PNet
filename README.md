@@ -36,7 +36,11 @@ Jednou týdně (`gecko-update.yml`) se zkontroluje nová verze GeckoView; když 
 
 ## PNet Lite
 
-Lehká verze nad systémovým WebView (modul `lite`, balíček `cz.peki.pnet.lite`, APK kolem 100 kB): stejný vzhled a ovládání, Rychlý přístup, záložky se složkami a importem HTML, historie, blokování reklam a sledování podle domén (vestavěný seznam + vlastní hosts), No ads X, tmavé stránky, překlad přes Google, kamera / mikrofon / poloha na povolení. Bez rozšíření, anonymních panelů a obnovy panelů. Telemetrie WebView a Safe Browsing jsou vypnuté. Sestaví se commitem s `[lite]` ve zprávě (Releases, tag `lite-vX`).
+Lehká verze nad systémovým WebView (modul `lite`, balíček `cz.peki.pnet.lite`, APK kolem 100 kB): stejný vzhled a ovládání, Rychlý přístup, záložky se složkami a importem HTML, historie, blokování reklam a sledování podle domén (vestavěný seznam + vlastní hosts), No ads X, tmavé stránky, překlad přes Google, kamera / mikrofon / poloha na povolení.
+
+- blokování jako uBlock (EasyList, EasyPrivacy, uBlock filters, EasyList Czech/Slovak, aktualizace jednou denně); obecná pravidla schovávání se vkládají jen pro třídy a id, které na stránce opravdu jsou, styly jako `adoptedStyleSheets` (do DOM stránky nic nepřibude); na X schovává reklamy jen No ads X
+- diagnostika blokování (menu): zablokované požadavky s pravidlem, povolení domény pro web, Prozkoumat místo (co schovává prvek / proč chybí obrázek)
+- správce hesel: nabídne uložení po přihlášení, „Vyplnit přihlášení“ po klepnutí do pole; hesla jen v telefonu, šifrovaná AES-256-GCM klíčem z úložiště klíčů Androidu, volitelně zamčená otiskem / zámkem obrazovky (BiometricPrompt, po ověření 5 minut); šifrovaná záloha s vlastním heslem (PBKDF2 + AES-256-GCM), import CSV (Chrome, Firefox, Proton Pass, Bitwarden) Bez rozšíření, anonymních panelů a obnovy panelů. Telemetrie WebView a Safe Browsing jsou vypnuté. Sestaví se commitem s `[lite]` ve zprávě (Releases, tag `lite-vX`).
 
 ## Licence
 

@@ -139,6 +139,35 @@ public class SettingsActivity extends Activity {
         });
         c.addView(zoom, new LinearLayout.LayoutParams(-1, dp(44)));
 
+        c = card("Hesla");
+        toggle(c, "Nabízet uložení hesel", Prefs.pwSave(this), v -> prefs.edit().putBoolean(Prefs.PW_SAVE, v).apply());
+        boolean[] busy = {false};
+        Switch lock = toggle(c, "Zamykat otiskem prstu / zámkem obrazovky", Vault.get(this).lockOn(), null);
+        lock.setOnCheckedChangeListener((b, v) -> {
+            if (busy[0]) return;
+            Vault vault = Vault.get(this);
+            if (v == vault.lockOn()) return;
+            Runnable revert = () -> {
+                busy[0] = true;
+                lock.setChecked(vault.lockOn());
+                busy[0] = false;
+            };
+            if (v && !Vault.lockPossible(this)) {
+                toast(Build.VERSION.SDK_INT < 28 ? "Zámek hesel umí PNet Lite od Androidu 9" : "Nejdřív si v telefonu nastav zámek obrazovky");
+                revert.run();
+                return;
+            }
+            // zapnutí i vypnutí chce ověření – hesla se přešifrují druhým klíčem
+            Auth.prompt(this, v ? "Zamknout hesla" : "Odemknout hesla natrvalo", () -> Auth.run(this, "Hesla", () -> {
+                vault.setLock(v);
+                toast(v ? "Hesla jsou zamčená otiskem / zámkem obrazovky" : "Hesla už se nezamykají");
+            }, revert), revert);
+        });
+        button(c, "Uložená hesla", () -> startActivity(new Intent(this, PasswordsActivity.class)));
+        note(c, "Hesla jsou jen v telefonu, šifrovaná klíčem z úložiště klíčů Androidu (AES-256) – nikam se neposílají. "
+                + "Se zámkem je otevřeš otiskem prstu nebo PINem telefonu a zamknou se, když z PNetu odejdeš (po ověření platí 5 minut). "
+                + "Kdybys v telefonu zrušil zámek obrazovky, Android klíč smaže a zamčená hesla už nepůjdou otevřít – na to je šifrovaná záloha v Uložených heslech.");
+
         c = card("Záložky");
         button(c, "Importovat záložky (HTML)", () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
@@ -220,6 +249,18 @@ public class SettingsActivity extends Activity {
             getWindow().setStatusBarColor(Ui.RAL7015);
             getWindow().setNavigationBarColor(Ui.RAL7015);
         }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Vault.onStart(this);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        Vault.onStop(this);
     }
 
     private TextView listsInfo;
@@ -326,7 +367,7 @@ public class SettingsActivity extends Activity {
     }
 
     @SuppressWarnings("UseSwitchCompatOrMaterialCode")
-    private void toggle(LinearLayout c, String text, boolean on, OnBool cb) {
+    private Switch toggle(LinearLayout c, String text, boolean on, OnBool cb) {
         Switch sw = new Switch(this);
         sw.setText(text);
         sw.setTextSize(15);
@@ -336,8 +377,11 @@ public class SettingsActivity extends Activity {
         int[][] states = {{android.R.attr.state_checked}, {}};
         sw.setThumbTintList(new ColorStateList(states, new int[]{Ui.TEXT, Ui.SWITCH_OFF_THUMB}));
         sw.setTrackTintList(new ColorStateList(states, new int[]{0xFF9EA3A8, Ui.SWITCH_OFF_TRACK}));
-        sw.setOnCheckedChangeListener((b, v) -> cb.set(v));
+        sw.setOnCheckedChangeListener((b, v) -> {
+            if (cb != null) cb.set(v);
+        });
         c.addView(sw);
+        return sw;
     }
 
     private void button(LinearLayout c, String text, Runnable r) {

@@ -43,6 +43,34 @@ final class Sites {
         p(c).edit().putBoolean("site:" + host + ":noblock", v).apply();
     }
 
+    /** Domény, které se na webu nikdy neblokují (povolené z diagnostiky blokování). */
+    static List<String> allowed(Context c, String host) {
+        List<String> out = new ArrayList<>();
+        String s = p(c).getString("site:" + host + ":allow", "");
+        for (String line : s.split("\n")) if (!line.trim().isEmpty()) out.add(line.trim());
+        return out;
+    }
+
+    static void setAllowed(Context c, String host, String domain, boolean on) {
+        List<String> l = allowed(c, host);
+        l.remove(domain);
+        if (on) l.add(domain);
+        if (l.isEmpty()) p(c).edit().remove("site:" + host + ":allow").apply();
+        else p(c).edit().putString("site:" + host + ":allow", String.join("\n", l)).apply();
+    }
+
+    /** Je požadavek na doménu (nebo její subdoménu) na tomhle webu povolený? */
+    static boolean isAllowed(Context c, String pageHost, String reqHost) {
+        String s = p(c).getString("site:" + pageHost + ":allow", "");
+        if (s.isEmpty() || reqHost == null) return false;
+        for (String d : s.split("\n")) {
+            d = d.trim();
+            if (d.isEmpty()) continue;
+            if (reqHost.equals(d) || reqHost.endsWith("." + d)) return true;
+        }
+        return false;
+    }
+
     static List<String> hidden(Context c, String host) {
         List<String> out = new ArrayList<>();
         String s = p(c).getString("site:" + host + ":hide", "");

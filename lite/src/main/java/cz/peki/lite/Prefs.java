@@ -17,6 +17,8 @@ final class Prefs {
     static final String DARK = "dark";
     static final String RESTORE = "restore_tabs";
     static final String PULL = "pull_refresh";
+    static final String PW_SAVE = "pw_save";        // nabízet uložení hesel
+    static final String PW_LOCK = "pw_lock";        // hesla zamčená otiskem / zámkem obrazovky
 
     /** klíč, název, adresa hledání (%s = dotaz) */
     static final String[][] ENGINES = {
@@ -74,6 +76,10 @@ final class Prefs {
 
     static boolean pullRefresh(Context c) {
         return of(c).getBoolean(PULL, true);
+    }
+
+    static boolean pwSave(Context c) {
+        return of(c).getBoolean(PW_SAVE, true);
     }
 
     static boolean dark(Context c) {

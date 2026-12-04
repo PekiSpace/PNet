@@ -88,27 +88,33 @@ final class AdBlock {
         }
     }
 
+    /** Prázdná odpověď pro zablokovaný požadavek. */
+    static WebResourceResponse empty() {
+        return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+    }
+
     /**
-     * Prázdná odpověď pro zablokovaný požadavek, jinak null (načte se normálně).
+     * Proč se požadavek blokuje (pravidlo / doména), jinak null (načte se normálně).
      * Nejdřív vestavěný / vlastní seznam domén, pak filtry uBlocku (EasyList …), jsou-li stažené.
      */
-    WebResourceResponse check(Uri url, Uri page, java.util.Map<String, String> headers) {
+    String check(Uri url, Uri page, java.util.Map<String, String> headers) {
         String host = url.getHost();
         if (host == null) return null;
         String pageHost = page == null ? null : page.getHost();
         Filters.Engine e = Filters.get(ctx).engine();
         if (e != null && page != null && e.pageAllowed(page.toString())) return null;
+        String why = null;
         // web sám na reklamní doméně (otevřel jsi ho schválně) se podle seznamu domén neblokuje
-        boolean hit = !host.equals(pageHost) && isAd(host);
-        if (!hit && e != null) {
+        if (!host.equals(pageHost) && isAd(host)) why = "seznam domén: " + host;
+        if (why == null && e != null) {
             String s = url.getScheme();
             if ("http".equals(s) || "https".equals(s) || "ws".equals(s) || "wss".equals(s)) {
-                hit = e.shouldBlock(url.toString(), host, pageHost == null ? null : pageHost.toLowerCase(java.util.Locale.ROOT),
+                why = e.why(url.toString(), host, pageHost == null ? null : pageHost.toLowerCase(java.util.Locale.ROOT),
                         Filters.requestType(url, headers));
             }
         }
-        if (!hit) return null;
+        if (why == null) return null;
         blocked++;
-        return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+        return why;
     }
 }
