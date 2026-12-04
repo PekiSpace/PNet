@@ -149,7 +149,8 @@ run_app() {
         adb shell input keyevent 4
         sleep 1
         local n=0
-        while IFS= read -r ITEM; do
+        # čtení přes fd 3 – adb shell by jinak spolkl zbytek seznamu ze stdin
+        while IFS= read -r ITEM <&3; do
             n=$((n + 1))
             case "$ITEM" in *"Přidat na plochu"*|*"Ukončit"*|*"Vymazat"*) log "  menu: přeskočeno „$ITEM“"; continue ;; esac
             adb shell am start -W -n "$PKG/$ACT" >/dev/null
@@ -171,7 +172,7 @@ run_app() {
             done
             adb shell input keyevent 4      # případný otevřený dialog / hledání na stránce
             sleep 1
-        done < "$DIR/menu/polozky.txt"
+        done 3< "$DIR/menu/polozky.txt"
     else
         log "  ! tlačítko Menu nenalezeno"
     fi
