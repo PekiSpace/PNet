@@ -67,7 +67,8 @@ rec_end() { wait $RECPID 2>/dev/null; sleep 1; adb pull "/sdcard/$1.mp4" "$DIR/$
 
 alive() { [ -n "$(adb shell pidof "$1" | tr -d '\r')" ]; }
 
-focus() { adb shell dumpsys window | grep -m1 mCurrentFocus | sed 's/^ *//'; }
+# aktivita navrchu (mCurrentFocus z dumpsys window bývá v emulátoru zastaralé)
+focus() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | sed 's/^ *//'; }
 
 run_app() {
     local NAME=$1 APK=$2 PKG=$3 ACT=$4 WAIT=$5
