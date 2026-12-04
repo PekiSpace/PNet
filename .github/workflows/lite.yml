@@ -1,5 +1,6 @@
 # PNet Lite (WebView) – APK do Releases (tag lite-vX) na commit s „[lite]“ ve zprávě nebo ručně.
 name: Build PNet Lite
+# Podpis: vydávací klíč signing/pnet-release.p12, heslo v secretu PNET_KEY_PASSWORD.
 
 on:
   push:

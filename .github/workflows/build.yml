@@ -1,5 +1,6 @@
 # Sestaví APK a dá ho do vydání (Releases) na GitHubu – jen na pokyn:
 # commit s „[release]“ ve zprávě, ruční spuštění, nebo po aktualizaci GeckoView (gecko-update.yml).
+# Podpis: vydávací klíč signing/pnet-release.p12, heslo v secretu PNET_KEY_PASSWORD.
 name: Build APK
 
 on:
