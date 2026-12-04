@@ -1,6 +1,7 @@
 #!/bin/bash
 # Scénáře pro PNet a PNet Lite v emulátoru. Výstup: vysledky/<aplikace>/ (screenshoty, videa,
 # výpisy obrazovky z uiautomatoru, logcat) a vysledky/report.txt.
+# Anonymní panel má FLAG_SECURE – jeho screenshot je prázdný, to je správně.
 set +e
 ROOT=$(pwd)
 OUT="$ROOT/vysledky"
