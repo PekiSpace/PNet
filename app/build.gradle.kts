@@ -22,7 +22,11 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         // jen 64bitové ARM – GeckoView má knihovny pro každou architekturu zvlášť
-        ndk { abiFilters += "arm64-v8a" }
+        ndk {
+            abiFilters += "arm64-v8a"
+            // testy v emulátoru na GitHubu (x86_64): ./gradlew -Ptestabi=x86_64
+            (project.findProperty("testabi") as String?)?.let { abiFilters += it }
+        }
     }
 
     signingConfigs {

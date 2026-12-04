@@ -1,0 +1,66 @@
+# Testy v emulátoru: sestaví ladicí PNet a PNet Lite, v Androidu je proklikají (scénáře + monkey),
+# nahraje screenshoty, videa a logcat do předběžného vydání „testy“ (vysledky.zip).
+# Spouští se jen na pokyn: commit s „[test]“ ve zprávě, nebo ručně.
+name: Testy v emulátoru
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: KVM pro emulátor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Sestavení (ladicí, i pro x86_64)
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleDebug :lite:assembleDebug -Ptestabi=x86_64
+
+      - name: Testy
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: false
+          script: bash .github/test/run.sh
+
+      - name: Výsledky do vydání „testy“
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -d vysledky ] || exit 0
+          echo "Commit: ${GITHUB_SHA::7}" >> vysledky/report.txt
+          (cd vysledky && zip -q -r ../vysledky.zip .)
+          if ! gh release view testy >/dev/null 2>&1; then
+            gh release create testy --title "Výsledky testů" --prerelease --latest=false \
+              --notes "Výsledky posledního běhu testů v emulátoru (přepisuje se)."
+          fi
+          gh release upload testy vysledky.zip --clobber
+          gh release edit testy --notes "Výsledky posledního běhu testů v emulátoru (přepisuje se). Commit ${GITHUB_SHA::7}."

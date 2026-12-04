@@ -1,0 +1,149 @@
+#!/bin/bash
+# Scénáře pro PNet a PNet Lite v emulátoru. Výstup: vysledky/<aplikace>/ (screenshoty, videa,
+# výpisy obrazovky z uiautomatoru, logcat) a vysledky/report.txt.
+set +e
+ROOT=$(pwd)
+OUT="$ROOT/vysledky"
+mkdir -p "$OUT"
+REPORT="$OUT/report.txt"
+: > "$REPORT"
+
+log() { echo "$*" | tee -a "$REPORT"; }
+
+adb wait-for-device
+adb shell settings put global window_animation_scale 1
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 0
+adb shell input keyevent 82     # odemknout
+adb shell wm size | tee -a "$REPORT"
+
+DIR=""
+shot() {
+    adb exec-out screencap -p > "$DIR/$1.png"
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    adb pull /sdcard/ui.xml "$DIR/$1.xml" >/dev/null 2>&1
+}
+
+# střed prvku podle třídy nebo textu ve výpisu uiautomatoru
+center() {   # $1 = regulární výraz pro atributy uzlu
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    adb exec-out cat /sdcard/ui.xml | tr '>' '\n' | grep -E "$1" | head -1 \
+        | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' \
+        | awk '{ printf "%d %d", ($1+$3)/2, ($2+$4)/2 }'
+}
+
+tap_url() {
+    local xy
+    xy=$(center 'class="android.widget.EditText"')
+    if [ -n "$xy" ]; then adb shell input tap $xy; sleep 1; else log "  ! adresní řádek nenalezen"; fi
+}
+
+go() {
+    tap_url
+    adb shell input keyevent 123          # konec textu
+    adb shell input keyevent --longpress 67 >/dev/null 2>&1
+    for i in $(seq 1 60); do adb shell input keyevent 67; done   # smazat
+    adb shell input text "$1"
+    adb shell input keyevent 66
+}
+
+rec_start() { adb shell screenrecord --time-limit "$2" --bit-rate 4000000 "/sdcard/$1.mp4" & RECPID=$!; sleep 1; }
+rec_end() { wait $RECPID 2>/dev/null; sleep 1; adb pull "/sdcard/$1.mp4" "$DIR/$1.mp4" >/dev/null 2>&1; adb shell rm "/sdcard/$1.mp4"; }
+
+alive() { [ -n "$(adb shell pidof "$1" | tr -d '\r')" ]; }
+
+focus() { adb shell dumpsys window | grep -m1 mCurrentFocus | sed 's/^ *//'; }
+
+run_app() {
+    local NAME=$1 APK=$2 PKG=$3 ACT=$4 WAIT=$5
+    DIR="$OUT/$NAME"
+    mkdir -p "$DIR"
+    log ""
+    log "===== $NAME ($PKG)"
+    adb install -r -g "$APK" 2>&1 | tail -1 | tee -a "$REPORT"
+    adb logcat -c
+    adb logcat -v time > "$DIR/logcat.txt" 2>&1 &
+    local LOGPID=$!
+
+    adb shell am start -W -n "$PKG/$ACT" | grep -E "Status|TotalTime" | tee -a "$REPORT"
+    sleep "$WAIT"
+    shot 01-start
+    log "  start: $(focus)"
+
+    go "example.com"
+    sleep 10
+    shot 02-example
+
+    go "https://cs.wikipedia.org/wiki/Praha"
+    sleep 14
+    shot 03-wiki
+
+    # Zpět z jiného webu – nahrává se, ať jde vidět případné problikávání
+    rec_start zpet1 6
+    adb shell input keyevent 4
+    rec_end zpet1
+    shot 04-zpet1
+    alive "$PKG" || log "  ! po 1. Zpět aplikace neběží"
+
+    rec_start zpet2 6
+    adb shell input keyevent 4
+    rec_end zpet2
+    shot 05-zpet2
+
+    adb shell input keyevent 4
+    sleep 3
+    shot 06-zpet3
+    log "  po 3× Zpět: $(focus)"
+
+    adb shell am start -W -n "$PKG/$ACT" >/dev/null
+    sleep 5
+    shot 07-znovu
+
+    # odkaz z jiné aplikace (VIEW intent), pak Zpět → má se vrátit pryč
+    adb shell am start -W -a android.intent.action.VIEW -d "https://example.org" "$PKG" >/dev/null
+    sleep 10
+    shot 08-intent
+    adb shell input keyevent 4
+    sleep 3
+    shot 09-intent-zpet
+    log "  po Zpět z odkazu z jiné aplikace: $(focus)"
+
+    # otočení displeje
+    adb shell am start -W -n "$PKG/$ACT" >/dev/null
+    sleep 3
+    adb shell settings put system user_rotation 1
+    sleep 5
+    shot 10-nasirku
+    adb shell settings put system user_rotation 0
+    sleep 4
+    shot 11-nastojato
+    alive "$PKG" || log "  ! po otočení aplikace neběží"
+
+    # náhodné ťukání (jen v aplikaci)
+    adb shell am start -W -n "$PKG/$ACT" >/dev/null
+    sleep 3
+    adb shell monkey -p "$PKG" -s 42 --throttle 250 --pct-syskeys 2 --pct-appswitch 0 --pct-anyevent 0 -v 1200 \
+        > "$DIR/monkey.txt" 2>&1
+    log "  monkey: $(grep -E 'Monkey finished|// CRASH|// NOT RESPONDING|aborted' "$DIR/monkey.txt" | head -3 | tr '\n' ' ')"
+    shot 12-po-monkey
+
+    sleep 2
+    kill $LOGPID 2>/dev/null
+    adb shell am force-stop "$PKG"
+
+    # pády a zamrznutí
+    local CR
+    CR=$(grep -nE "FATAL EXCEPTION|ANR in|Fatal signal|has crashed|GeckoChildProcess.*(crash|died)|Process $PKG.*has died" "$DIR/logcat.txt" | head -20)
+    if [ -n "$CR" ]; then log "  ! v logcatu:"; echo "$CR" | sed 's/^/    /' | tee -a "$REPORT"; else log "  logcat: bez pádů"; fi
+    grep -E "AndroidRuntime|E/$NAME|W/System.err|E/GeckoView|E/chromium" "$DIR/logcat.txt" | head -200 > "$DIR/chyby.txt"
+}
+
+PNET_APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+LITE_APK=$(ls lite/build/outputs/apk/debug/*.apk | head -1)
+
+run_app pnet "$PNET_APK" cz.peki.pnet.debug cz.peki.web.BrowserActivity 25
+run_app lite "$LITE_APK" cz.peki.pnet.lite.debug cz.peki.lite.MainActivity 8
+
+log ""
+log "hotovo"
+exit 0
