@@ -171,6 +171,10 @@ run_app() {
                 log "  menu: „$ITEM“ nenalezeno"
             fi
             # zpátky do prohlížeče (jiná obrazovka / dialog / hledání na stránce)
+            adb shell input keyevent 4
+            sleep 1
+            adb shell input keyevent 4
+            sleep 1
             for k in 1 2 3; do
                 focus | grep -q "$ACT" && break
                 adb shell input keyevent 4

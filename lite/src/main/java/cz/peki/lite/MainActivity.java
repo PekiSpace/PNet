@@ -2460,11 +2460,32 @@ public class MainActivity extends Activity {
             if (done) findCount.setText(total == 0 ? "0/0" : (active + 1) + "/" + total);
         });
         findField.requestFocus();
-        findField.post(() -> {
-            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-            imm.showSoftInput(findField, InputMethodManager.SHOW_IMPLICIT);
-        });
+        showKeyboardWhenFocused(findField);
         applyBarVisibility();
+    }
+
+    /**
+     * Klávesnice pro pole. Po zavření menu okno aplikace ještě nemusí mít fokus a Android by
+     * klávesnici odmítl (hledání na stránce zůstalo bez klávesnice) – počká se na fokus okna.
+     */
+    private void showKeyboardWhenFocused(EditText f) {
+        Runnable show = () -> {
+            if (!f.hasFocus()) return;
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            imm.showSoftInput(f, InputMethodManager.SHOW_IMPLICIT);
+        };
+        if (f.hasWindowFocus()) {
+            f.post(show);
+            return;
+        }
+        f.getViewTreeObserver().addOnWindowFocusChangeListener(new android.view.ViewTreeObserver.OnWindowFocusChangeListener() {
+            @Override
+            public void onWindowFocusChanged(boolean has) {
+                if (!has) return;
+                f.getViewTreeObserver().removeOnWindowFocusChangeListener(this);
+                f.post(show);
+            }
+        });
     }
 
     private void closeFind() {
