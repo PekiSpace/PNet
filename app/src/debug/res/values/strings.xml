@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- sestavení z CoGo (ladicí) – ať jde na ploše poznat od verze z Releases -->
+    <string name="app_name">PNet dev</string>
+</resources>

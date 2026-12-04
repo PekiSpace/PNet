@@ -25,9 +25,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Sestavení
+        env:
+          PNET_KEY_PASSWORD: ${{ secrets.PNET_KEY_PASSWORD }}
         run: |
+          if [ -z "$PNET_KEY_PASSWORD" ]; then
+            echo "::error::Chybí secret PNET_KEY_PASSWORD (heslo k signing/pnet-release.p12)"
+            exit 1
+          fi
           chmod +x gradlew
           ./gradlew --no-daemon :lite:assembleRelease
+
+      - name: Kontrola podpisu (jen vydávací klíč PNet)
+        run: |
+          APKSIGNER=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          for APK in lite/build/outputs/apk/release/*.apk; do
+            "$APKSIGNER" verify --print-certs "$APK" | tee sig.txt
+            grep -qi "SHA-256 digest: 2c32a7eb19d4ae97c49967de6b5f96c816febd332521b9be5ef2c0ec43977be0" sig.txt || { echo "::error::$APK není podepsané vydávacím klíčem"; exit 1; }
+          done
 
       - name: Kontrola oprávnění
         run: |

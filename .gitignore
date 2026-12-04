@@ -22,3 +22,8 @@ Thumbs.db
 # výjimka: sdílený ladicí klíč (veřejné heslo „android“), aby šly sestavení
 # z CoGo i z GitHubu instalovat přes sebe
 !signing/pekiweb-debug.keystore
+
+# vydávací klíč je v repu záměrně – chrání ho dlouhé náhodné heslo, které je jen v GitHub Secrets
+# (PNET_KEY_PASSWORD); jiné .p12 do repa nepatří
+*.p12
+!signing/pnet-release.p12

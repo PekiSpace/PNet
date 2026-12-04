@@ -3,8 +3,8 @@ plugins {
 }
 
 /** PNet Lite – lehký prohlížeč nad systémovým WebView (bez Gecka). */
-val appVersionCode = 15
-val appVersionName = "1.14"
+val appVersionCode = 16
+val appVersionName = "1.15"
 
 the<BasePluginExtension>().archivesName.set("PNet-Lite-$appVersionName")
 
@@ -27,6 +27,17 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // vydávací klíč: soubor je v repu, heslo jen v GitHub Secrets (PNET_KEY_PASSWORD)
+        val releasePw = System.getenv("PNET_KEY_PASSWORD")
+        if (!releasePw.isNullOrEmpty()) {
+            create("release") {
+                storeFile = rootProject.file("signing/pnet-release.p12")
+                storeType = "pkcs12"
+                storePassword = releasePw
+                keyAlias = "pnet"
+                keyPassword = releasePw
+            }
+        }
     }
 
     buildTypes {
@@ -34,7 +45,12 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            // bez hesla (mimo GitHub) zůstane nepodepsané
+            signingConfig = signingConfigs.findByName("release")
+        }
+        // sestavení z CoGo: vlastní balíček s ladicím klíčem, na telefonu vedle verze z Releases
+        getByName("debug") {
+            applicationIdSuffix = ".debug"
         }
     }
 
