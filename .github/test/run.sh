@@ -128,9 +128,11 @@ run_app() {
     adb shell am start -W -n "$PKG/$ACT" >/dev/null
     sleep 3
     adb shell settings put system user_rotation 1
+    adb shell wm user-rotation lock 1 >/dev/null 2>&1
     sleep 5
     shot 10-nasirku
     adb shell settings put system user_rotation 0
+    adb shell wm user-rotation lock 0 >/dev/null 2>&1
     sleep 4
     shot 11-nastojato
     alive "$PKG" || log "  ! po otočení aplikace neběží"
@@ -156,6 +158,8 @@ run_app() {
             case "$ITEM" in *"Přidat na plochu"*|*"Ukončit"*|*"Vymazat"*) log "  menu: přeskočeno „$ITEM“"; continue ;; esac
             adb shell am start -W -n "$PKG/$ACT" >/dev/null
             sleep 1
+            go "example.com"           # položky pro stránku jsou jen na otevřeném webu
+            sleep 6
             tap_fixed 'content-desc="Menu"' || { log "  ! menu nejde otevřít"; break; }
             sleep 2
             if tap_fixed "text=\"$ITEM\""; then
@@ -166,13 +170,12 @@ run_app() {
             else
                 log "  menu: „$ITEM“ nenalezeno"
             fi
+            # zpátky do prohlížeče (jiná obrazovka / dialog / hledání na stránce)
             for k in 1 2 3; do
                 focus | grep -q "$ACT" && break
                 adb shell input keyevent 4
                 sleep 1
             done
-            adb shell input keyevent 4      # případný otevřený dialog / hledání na stránce
-            sleep 1
         done 3< "$DIR/menu/polozky.txt"
     else
         log "  ! tlačítko Menu nenalezeno"
