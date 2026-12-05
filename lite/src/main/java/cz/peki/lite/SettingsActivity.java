@@ -73,7 +73,6 @@ public class SettingsActivity extends Activity {
 
         c = card("Blokování");
         toggle(c, "Blokovat reklamy a sledování", Prefs.adblock(this), v -> prefs.edit().putBoolean(Prefs.ADBLOCK, v).apply());
-        toggle(c, "Schovat reklamy na X (No ads X)", Prefs.xads(this), v -> prefs.edit().putBoolean(Prefs.XADS, v).apply());
         blockInfo = Ui.text(this, "", 13, Ui.TEXT_DIM);
         blockInfo.setPadding(0, dp(6), 0, dp(6));
         c.addView(blockInfo);

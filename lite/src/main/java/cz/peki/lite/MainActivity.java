@@ -74,8 +74,6 @@ public class MainActivity extends Activity {
     private static final int REQ_QR = 3;
     private static final String DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-    private static final Set<String> X_ORIGINS = new HashSet<>(java.util.Arrays.asList(
-            "https://x.com", "https://*.x.com", "https://twitter.com", "https://*.twitter.com"));
 
     /** Jeden panel = jeden WebView. */
     private final class Tab {
@@ -86,7 +84,7 @@ public class MainActivity extends Activity {
         int progress = 100;
         boolean desktop, external, fromHome, pending;   // pending = obnovený panel, načte se až při zobrazení
         Tab parent;
-        ScriptHandler xads, filters, logins;
+        ScriptHandler filters, logins;
         /** Jméno z kroku přihlášení bez hesla (Google …) – použije se, když heslo přijde bez jména. */
         volatile String lastUser;
         volatile long lastUserAt;
@@ -128,7 +126,7 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback customCallback;
     private ValueCallback<Uri[]> fileCallback;
     private Dialog popup;
-    private String xadsScript, pickerScript;
+    private String pickerScript;
     private ImageView qrButton, pullIcon;
     private AlertDialog permDialog;
     private Runnable afterPerm;     // co udělat po systémovém dotazu na oprávnění
@@ -657,10 +655,7 @@ public class MainActivity extends Activity {
                 StringBuilder css = new StringBuilder(Sites.hiddenCss(MainActivity.this, host));
                 java.util.Set<String> off = on ? Filters.genericOff(fe, host) : java.util.Collections.<String>emptySet();
                 if (on) {
-                    // na X schovává reklamy No ads X (výška 1 px) – pravidla seznamů s display:none a :has()
-                    // tam rozhazují přeměřování příspěvků (problikávání) a zpomalují rolování
-                    boolean x = Prefs.xads(MainActivity.this) && isX("https://" + host + "/");
-                    if (!x) for (String sel : fe.cosmetic(host)[0]) css.append(sel).append("{display:none!important}\n");
+                    for (String sel : fe.cosmetic(host)[0]) css.append(sel).append("{display:none!important}\n");
                     if (gen) for (String sel : fe.genComplex) if (!off.contains(sel)) css.append(sel).append("{display:none!important}\n");
                 }
                 tab.cosOff = off;
@@ -706,7 +701,7 @@ public class MainActivity extends Activity {
             main.post(() -> offerFill(tab));
         }
 
-        /** Diagnostika (No ads X, Prozkoumat místo) – jen do paměti aplikace. */
+        /** Diagnostika (Prozkoumat místo) – jen do paměti aplikace. */
         @android.webkit.JavascriptInterface
         public void log(String text) {
             Diag.add(text);
@@ -799,7 +794,6 @@ public class MainActivity extends Activity {
                 t.pageUrl = url;
                 t.progress = 0;
                 if (t == current) hideFillChip();
-                if (t.xads == null && Prefs.xads(MainActivity.this) && isX(url)) view.evaluateJavascript(xads(), null);
                 applySite(t, url);
                 if (t == current) {
                     progress.setVisibility(t.home() ? View.GONE : View.VISIBLE);
@@ -861,10 +855,6 @@ public class MainActivity extends Activity {
                 if (why == null) return null;
                 synchronized (t.blocked) {
                     t.blocked.put(req.getUrl().toString(), why);
-                }
-                if (page != null && isX(page.toString())) {
-                    String path = req.getUrl().getPath();
-                    Diag.add("BLOKOVÁNO " + req.getUrl().getHost() + (path == null ? "" : path.length() > 60 ? path.substring(0, 60) + "…" : path));
                 }
                 return AdBlock.empty();
             }
@@ -960,12 +950,6 @@ public class MainActivity extends Activity {
                 main.post(() -> askLocation(origin, cb));
             }
         });
-        if (Prefs.xads(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try {
-                t.xads = WebViewCompat.addDocumentStartJavaScript(w, xads(), X_ORIGINS);
-            } catch (Exception ignored) {
-            }
-        }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
                 t.logins = WebViewCompat.addDocumentStartJavaScript(w, asset("logins.js"), ALL_ORIGINS);
@@ -1007,16 +991,6 @@ public class MainActivity extends Activity {
         s.setUserAgentString(wantsDesktop(t, t.url) ? DESKTOP_UA : null);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, Prefs.thirdCookies(this));
         applyFilters(t, w);
-        // No ads X zapnuto / vypnuto v nastavení
-        if (t.xads != null && !Prefs.xads(this)) {
-            t.xads.remove();
-            t.xads = null;
-        } else if (t.xads == null && Prefs.xads(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try {
-                t.xads = WebViewCompat.addDocumentStartJavaScript(w, xads(), X_ORIGINS);
-            } catch (Exception ignored) {
-            }
-        }
     }
 
     private static final Set<String> ALL_ORIGINS = java.util.Collections.singleton("*");
@@ -1077,21 +1051,6 @@ public class MainActivity extends Activity {
             }
         }
         return pickerScript;
-    }
-
-    private String xads() {
-        if (xadsScript == null) {
-            try (InputStream in = getAssets().open("xads.js")) {
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                xadsScript = out.toString(StandardCharsets.UTF_8.name());
-            } catch (Exception e) {
-                xadsScript = "";
-            }
-        }
-        return xadsScript;
     }
 
     private static boolean isX(String url) {
@@ -2510,12 +2469,11 @@ public class MainActivity extends Activity {
 
     /**
      * Diagnostika blokování na tomhle panelu: co se zablokovalo a kterým pravidlem (klepnutím doménu
-     * na webu povolíš), Prozkoumat místo (co schovává prvek), na X i záznam No ads X. Vše jen v telefonu.
+     * na webu povolíš), Prozkoumat místo (co schovává prvek). Vše jen v telefonu.
      */
     private void showDiag() {
         Tab t = current;
         String host = Uri.parse(t.url).getHost();
-        boolean x = isX(t.url);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(Ui.text(this, "Zablokované požadavky na panelu (nejnovější nahoře) – klepnutím doménu na tomhle webu povolíš. "
@@ -2566,7 +2524,7 @@ public class MainActivity extends Activity {
         }
         if (blocked.isEmpty()) list.addView(Ui.text(this, "Na tomhle panelu se zatím nic nezablokovalo.", 13, Ui.TEXT));
         if (Diag.size() > 0) {
-            TextView h = Ui.text(this, x ? "No ads X a Prozkoumat místo:" : "Prozkoumat místo:", 13, Ui.TEXT_DIM);
+            TextView h = Ui.text(this, "Prozkoumat místo:", 13, Ui.TEXT_DIM);
             h.setPadding(0, dp(12), 0, dp(4));
             list.addView(h);
             TextView log = Ui.text(this, Diag.text(), 12, Ui.TEXT);
@@ -2590,11 +2548,6 @@ public class MainActivity extends Activity {
         btns.setPadding(0, dp(10), 0, 0);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(46), 1f);
         bp.setMargins(dp(3), 0, dp(3), 0);
-        if (x) btns.addView(button("Ukázat schované", () -> {
-            if (popup != null) popup.dismiss();
-            t.web.evaluateJavascript("(function(){var c=document.documentElement.classList;c.toggle('pb-show');return c.contains('pb-show');})()",
-                    v -> toast("true".equals(v) ? "Schované reklamy jsou vidět průhledně s důvodem" : "Reklamy zase schované"));
-        }), bp);
         btns.addView(button("Kopírovat", () -> {
             android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(android.content.ClipData.newPlainText("PNet Lite diagnostika",
