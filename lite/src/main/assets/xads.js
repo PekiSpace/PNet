@@ -24,13 +24,15 @@
     return "@?";
   };
 
-  // schování přes třídu (ne inline styl) – diagnostika je pak umí ukázat průhledně s důvodem
+  // schování: html:not(.pb-show) – „Ukázat schované“ pak jen přepne třídu na <html>
+  const HIDE = "{height:1px!important;min-height:0!important;max-height:1px!important;overflow:hidden!important;" +
+    "visibility:hidden!important;pointer-events:none!important;padding:0!important;border:0!important}";
+  const CELL = '[data-testid="cellInnerDiv"]';
+  // reklama s placementTracking je schovaná čistě stylem už při prvním vykreslení buňky –
+  // X ji změří rovnou na 1 px a při rolování zpět nic nepřeskakuje (dřív plná výška → 1 px = bliknutí)
   const CSS =
-    "[data-pb-ad]{height:1px!important;min-height:0!important;max-height:1px!important;overflow:hidden!important;" +
-    "visibility:hidden!important;pointer-events:none!important;padding:0!important;border:0!important}" +
-    "html.pb-show [data-pb-ad]{height:auto!important;max-height:none!important;overflow:visible!important;" +
-    "visibility:visible!important;pointer-events:auto!important;opacity:.45;outline:2px dashed #e44!important;outline-offset:-2px}" +
-    "[data-pb-wait]{visibility:hidden!important}html.pb-show [data-pb-wait]{visibility:visible!important}" +
+    "html:not(.pb-show) [data-pb-ad],html:not(.pb-show) " + CELL + ':has([data-testid="placementTracking"])>*' + HIDE +
+    "html.pb-show [data-pb-ad]{opacity:.45;outline:2px dashed #e44!important;outline-offset:-2px}" +
     "html.pb-show [data-pb-ad]::before{content:'PNet schoval: ' attr(data-pb-ad);display:block;color:#e44;font:bold 13px sans-serif;padding:4px 8px}";
   const addCss = () => {
     if (document.getElementById("pb-xads-css")) return;
@@ -40,10 +42,21 @@
     (document.head || document.documentElement).appendChild(st);
   };
 
-  // X při rolování zpátky buňky znovu vytváří a hlavičku se štítkem někdy vykreslí až po textu –
-  // už poznané reklamy se proto schovají hned podle textu / autora a nerozhodnutý příspěvek je
-  // do vykreslení hlavičky neviditelný (místo zůstává, X nic nepřeměřuje)
+  // X při rolování zpátky buňky znovu vytváří – už poznané reklamy (podle odkazu na příspěvek)
+  // dostanou vlastní pravidlo stylu, takže jsou schované dřív, než je X změří
   const known = new Set();
+  let sheet = null;
+  const hideByLink = (href) => {
+    if (!sheet) {
+      const st = document.createElement("style");
+      st.id = "pb-xads-known";
+      (document.head || document.documentElement).appendChild(st);
+      sheet = st.sheet;
+    }
+    if (!sheet || sheet.cssRules.length > 300) return;
+    const h = href.replace(/["\\]/g, "\\$&");
+    try { sheet.insertRule("html:not(.pb-show) " + CELL + ':has(article a[href="' + h + '"])>*' + HIDE, sheet.cssRules.length); } catch (e) {}
+  };
   const keys = (art) => {
     const k = [];
     const txt = art.querySelector('[data-testid="tweetText"]');
@@ -52,6 +65,13 @@
     if (link) k.push("s:" + link.getAttribute("href"));
     return k;
   };
+  const remember = (ks) => {
+    for (const k of ks) {
+      if (known.has(k)) continue;
+      known.add(k);
+      if (k.startsWith("s:")) hideByLink(k.slice(2));
+    }
+  };
   const scan = (root) => {
     for (const art of root.querySelectorAll('article:not([data-pb-seen])')) {
       const cell = art.closest('[data-testid="cellInnerDiv"]');
@@ -59,7 +79,7 @@
       const ks = keys(art);
       if (ks.some((k) => known.has(k))) {
         art.setAttribute("data-pb-seen", "1");
-        art.removeAttribute("data-pb-wait");
+        remember(ks);
         (cell && cell.firstElementChild ? cell.firstElementChild : art).setAttribute("data-pb-ad", "už poznaná reklama");
         continue;
       }
@@ -78,8 +98,7 @@
       }
       if (reason) {
         art.setAttribute("data-pb-seen", "1");
-        art.removeAttribute("data-pb-wait");
-        for (const k of ks) known.add(k);
+        remember(ks);
         const inner = cell && cell.firstElementChild ? cell.firstElementChild : art;
         inner.setAttribute("data-pb-ad", reason);
         const txt = art.querySelector('[data-testid="tweetText"]');
@@ -87,7 +106,7 @@
         continue;
       }
       // hlavička už je vykreslená (je v ní @jméno) a štítek v ní není → běžný příspěvek, dál se nekontroluje;
-      // jinak se zkontroluje při další změně stránky
+      // jinak se zkontroluje při další změně stránky (příspěvek se mezitím neschovává – to blikalo)
       const w2 = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
       for (let n = w2.nextNode(); n; n = w2.nextNode()) {
         if (/^@\w/.test(n.nodeValue.trim()) && !(n.parentElement && n.parentElement.closest('[data-testid="tweetText"]'))) {
@@ -95,8 +114,6 @@
           break;
         }
       }
-      if (art.hasAttribute("data-pb-seen")) art.removeAttribute("data-pb-wait");
-      else art.setAttribute("data-pb-wait", "1");
     }
   };
 
