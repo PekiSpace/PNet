@@ -31,6 +31,55 @@
     return null;
   }
 
+  /** Video nebo zvuk pod prstem (i pod průhlednými vrstvami přehrávače). */
+  function mediaUnderPress() {
+    let t = lastTarget;
+    while (t && t.nodeType === 1) {
+      if (t.tagName === "VIDEO" || t.tagName === "AUDIO") return t;
+      t = t.parentElement;
+    }
+    const v = videoUnderPress();
+    if (v) return v;
+    return null;
+  }
+
+  /**
+   * Adresy videí ke stažení. marked = jen médium pod prstem; all = když pod prstem nic není, všechna na stránce.
+   * Stream (MSE, blob:) celý soubor nemá – pak se zkusí najít soubor .mp4/.webm mezi načtenými zdroji stránky.
+   */
+  function videos(marked, all) {
+    const press = marked ? mediaUnderPress() : null;
+    if (!press && marked && !all) return { found: false, items: [] };
+    const list = press ? [press] : Array.from(document.querySelectorAll("video, audio"));
+    const items = [], seen = new Set();
+    let stream = false;
+    const add = (u, label) => {
+      if (!u || !/^https?:/i.test(u) || seen.has(u)) return;
+      seen.add(u);
+      items.push({ url: u, label: label || "" });
+    };
+    for (const m of list) {
+      const cur = m.currentSrc || m.src || "";
+      if (cur.startsWith("blob:") || cur.startsWith("mediasource:")) stream = true;
+      const size = m.videoWidth && m.videoHeight ? m.videoWidth + "×" + m.videoHeight : "";
+      add(m.currentSrc, size);
+      add(m.src, size);
+      for (const s of m.querySelectorAll("source")) {
+        add(s.src, s.getAttribute("size") || s.getAttribute("label") || s.getAttribute("res") || s.getAttribute("title") || s.type || "");
+      }
+    }
+    if (!items.length && list.length) {
+      // přehrávač si stáhl celý soubor sám (fetch / XHR) – najde se v seznamu načtených zdrojů
+      try {
+        for (const e of performance.getEntriesByType("resource")) {
+          if (/\.(mp4|webm|m4v|mov|ogv|mp3|m4a|ogg|opus)(\?|#|$)/i.test(e.name)) add(e.name, "ze stránky");
+        }
+      } catch (e) {}
+    }
+    const audio = !!press && press.tagName === "AUDIO";
+    return { found: list.length > 0, audio: audio, stream: stream, items: items, title: document.title || "" };
+  }
+
   /** Video na celou obrazovku (aplikace pak přepne do okénka). {@code marked} = video pod prstem. */
   function pip(marked) {
     let best = marked ? videoUnderPress() : null;
@@ -169,6 +218,7 @@
     switch (msg.cmd) {
       case "pip": return pip(!!msg.marked);
       case "pick": return pick();
+      case "videos": return videos(!!msg.marked, !!msg.all);
       default: return { error: "neznámý příkaz " + msg.cmd };
     }
   }

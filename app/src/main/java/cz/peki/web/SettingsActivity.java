@@ -34,7 +34,7 @@ public class SettingsActivity extends Activity {
 
     private enum Section {
         SEARCH("Vyhledávání", "Vyhledávač, návrhy, panely"),
-        PRIVACY("Soukromí", "Cookies, historie, mazání dat"),
+        PRIVACY("Soukromí", "Cookies, historie, hesla, mazání dat"),
         LOOK("Vzhled a ovládání", "Lišta, písmo, tmavé weby"),
         CONTENT("Obsah webů", "JavaScript, vyskakovací okna, schované prvky");
 
@@ -66,6 +66,18 @@ public class SettingsActivity extends Activity {
         Ui.edgeToEdge(this, scroll);
         if (Build.VERSION.SDK_INT >= 33) backCallback = (OnBackInvokedCallback) this::showMain;
         showMain();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Vault.onStart(this);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        Vault.onStop(this);
     }
 
     @Override
@@ -108,6 +120,8 @@ public class SettingsActivity extends Activity {
                 () -> startActivity(new Intent(this, BookmarksActivity.class)));
         addRow(more, "Historie", "Prohlížené stránky",
                 () -> startActivity(new Intent(this, HistoryActivity.class)));
+        addRow(more, "Hesla", "Uložená přihlášení, zámek otiskem, záloha",
+                () -> startActivity(new Intent(this, PasswordsActivity.class)));
         addRow(more, "Stahování", "Stažené soubory a videa",
                 () -> startActivity(new Intent(this, DownloadsActivity.class)));
 
@@ -281,8 +295,39 @@ public class SettingsActivity extends Activity {
             });
         }
 
+        c = card("Hesla");
+        toggle(c, "Nabízet uložení hesel", Prefs.pwSave(this), v -> put(Prefs.PW_SAVE, v));
+        boolean[] busy = {false};
+        Switch lock = toggle(c, "Zamykat otiskem prstu / zámkem obrazovky", Vault.get(this).lockOn(), null);
+        lock.setOnCheckedChangeListener((b, v) -> {
+            if (busy[0]) return;
+            Vault vault = Vault.get(this);
+            if (v == vault.lockOn()) return;
+            Runnable revert = () -> {
+                busy[0] = true;
+                lock.setChecked(vault.lockOn());
+                busy[0] = false;
+            };
+            if (v && !Vault.lockPossible(this)) {
+                toast(Build.VERSION.SDK_INT < 28 ? "Zámek hesel umí PNet od Androidu 9" : "Nejdřív si v telefonu nastav zámek obrazovky");
+                revert.run();
+                return;
+            }
+            // zapnutí i vypnutí chce ověření – hesla se přešifrují druhým klíčem
+            Auth.prompt(this, v ? "Zamknout hesla" : "Odemknout hesla natrvalo", () -> Auth.run(this, "Hesla", () -> {
+                vault.setLock(v);
+                toast(v ? "Hesla jsou zamčená otiskem / zámkem obrazovky" : "Hesla už se nezamykají");
+            }, revert), revert);
+        });
+        button(c, "Uložená hesla", false, () -> startActivity(new Intent(this, PasswordsActivity.class)));
+        note(c, "Hesla jsou jen v telefonu, šifrovaná klíčem z úložiště klíčů Androidu (AES-256) – nikam se neposílají. "
+                + "Po přihlášení na webu PNet nabídne uložení, příště přihlášení vyplní sám (víc účtů = výběr po klepnutí do pole). "
+                + "Se zámkem je otevřeš otiskem prstu nebo PINem telefonu a zamknou se, když z PNetu odejdeš (po ověření platí 5 minut). "
+                + "Kdybys v telefonu zrušil zámek obrazovky, Android klíč smaže a zamčená hesla už nepůjdou otevřít – na to je šifrovaná záloha v Uložených heslech "
+                + "(jde načíst i do PNet Lite a naopak).");
+
         c = card("Přihlašování");
-        toggle(c, "Vyplňování ze správce hesel", Prefs.autofill(this), v -> put(Prefs.AUTOFILL, v));
+        toggle(c, "Vyplňování z jiného správce hesel (Android)", Prefs.autofill(this), v -> put(Prefs.AUTOFILL, v));
         android.view.autofill.AutofillManager am = getSystemService(android.view.autofill.AutofillManager.class);
         boolean service = am != null && am.isEnabled();
         note(c, service ? "Služba automatického vyplňování je zapnutá. Nabídka se ukáže po klepnutí do pole."
@@ -513,7 +558,7 @@ public class SettingsActivity extends Activity {
         return b;
     }
 
-    private void toggle(LinearLayout parent, String text, boolean checked, OnBool onChange) {
+    private Switch toggle(LinearLayout parent, String text, boolean checked, OnBool onChange) {
         int[][] states = {{android.R.attr.state_checked}, {}};
         Switch sw = new Switch(this);
         sw.setText(text);
@@ -524,8 +569,9 @@ public class SettingsActivity extends Activity {
         sw.setTrackTintList(new ColorStateList(states, new int[]{0xFF9EA3A8, Ui.SWITCH_OFF_TRACK}));
         sw.setLayoutParams(params(8));
         sw.setPadding(0, dp(6), 0, dp(6));
-        sw.setOnCheckedChangeListener((b, v) -> onChange.set(v));
+        if (onChange != null) sw.setOnCheckedChangeListener((b, v) -> onChange.set(v));
         parent.addView(sw);
+        return sw;
     }
 
     /** Volba z několika možností jako řada „čipů“. */

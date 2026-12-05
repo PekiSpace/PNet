@@ -35,6 +35,7 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.mozilla.geckoview.AllowOrDeny;
+import org.mozilla.geckoview.Autocomplete;
 import org.mozilla.geckoview.BasicSelectionActionDelegate;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
@@ -152,6 +153,7 @@ public class BrowserActivity extends Activity {
         controller = runtime.getWebExtensionController();
         helper = Helper.get(this);
         helper.start(runtime);
+        runtime.setAutocompleteStorageDelegate(new Logins());
         buildUi();
 
         if (Build.VERSION.SDK_INT >= 33) {
@@ -1303,6 +1305,7 @@ public class BrowserActivity extends Activity {
         items.setOrientation(LinearLayout.VERTICAL);
         // shora dolů (nejpoužívanější dole, blízko palce)
         if (page) sheetRow(items, R.drawable.ic_print, "Uložit jako PDF", sheet, 28);
+        if (page) sheetRow(items, R.drawable.ic_download, "Stáhnout video", sheet, 31);
         if (page) sheetRow(items, R.drawable.ic_search, "Najít na stránce", sheet, 5);
         if (page && ubo != null) sheetRow(items, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
         if (page) sheetRow(items, R.drawable.ic_block, "Schovat prvek", sheet, 29);
@@ -1615,6 +1618,9 @@ public class BrowserActivity extends Activity {
             case 30:
                 translate(current);
                 return true;
+            case 31:
+                downloadPageVideo(current);
+                return true;
             case 26:
                 addToHome(current);
                 return true;
@@ -1808,12 +1814,57 @@ public class BrowserActivity extends Activity {
 
     // ------------------------------------------------------------------ podržení prstu
 
-    /** Kontextová nabídka při podržení: odkaz, obrázek, video. */
+    /** Kontextová nabídka při podržení: odkaz, obrázek, video. Video pod prstem najde vestavěný pomocník. */
     private void contextMenu(Tab t, GeckoSession.ContentDelegate.ContextElement el) {
+        boolean media = el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO
+                || el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_AUDIO;
+        JSONObject msg = new JSONObject();
+        try {
+            msg.put("cmd", "videos");
+            msg.put("marked", true);
+            msg.put("all", media);
+        } catch (Exception ignored) {
+        }
+        boolean[] shown = {false};
+        Helper.Result show = r -> {
+            if (shown[0] || isFinishing()) return;
+            shown[0] = true;
+            showContextMenu(t, el, r instanceof JSONObject && Helper.errorOf(r) == null ? (JSONObject) r : null);
+        };
+        helper.request(t.session, msg, show);
+        // kdyby stránka neodpověděla hned, nabídka bez videa
+        main.postDelayed(() -> show.done(null), 700);
+    }
+
+    private void showContextMenu(Tab t, GeckoSession.ContentDelegate.ContextElement el, JSONObject vids) {
         List<String> labels = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         String link = el.linkUri;
         String src = el.srcUri;
+        boolean isVideo = el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO;
+        boolean isAudio = el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_AUDIO;
+        JSONArray items = vids != null ? vids.optJSONArray("items") : null;
+        boolean found = vids != null && vids.optBoolean("found");
+        boolean audio = isAudio || vids != null && vids.optBoolean("audio");
+        // video nahoře – kvůli němu se podržení dělá nejčastěji
+        if (items != null && items.length() > 0) {
+            labels.add(audio ? "Stáhnout zvuk" : "Stáhnout video");
+            acts.add(() -> downloadMedia(t, items, vids.optString("title")));
+        } else if (isVideo || isAudio || found) {
+            labels.add(audio ? "Stáhnout zvuk" : "Stáhnout video");
+            acts.add(() -> {
+                if (src != null && (src.startsWith("http://") || src.startsWith("https://"))) {
+                    Downloader.url(this, src, t.url);
+                } else {
+                    // MSE / blob: web posílá video po kouscích, celý soubor neexistuje
+                    Toast.makeText(this, "Tohle video web posílá po kouscích (stream) – celé stáhnout nejde", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+        if (isVideo || found && !audio) {
+            labels.add("Obraz v obraze");
+            acts.add(() -> startPip(true));
+        }
         if (link != null && !link.startsWith("javascript:")) {
             labels.add("Otevřít v novém panelu");
             acts.add(() -> {
@@ -1842,25 +1893,62 @@ public class BrowserActivity extends Activity {
             labels.add("Kopírovat adresu obrázku");
             acts.add(() -> copy(src));
         }
-        if (el.type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO) {
-            labels.add("Stáhnout video");
-            acts.add(() -> {
-                if (src != null && (src.startsWith("http://") || src.startsWith("https://"))) {
-                    Downloader.url(this, src, t.url);
-                } else {
-                    // MSE / blob: web posílá video po kouscích, celý soubor neexistuje
-                    Toast.makeText(this, "Tohle video web posílá po kouscích – stáhnout nejde", Toast.LENGTH_LONG).show();
-                }
-            });
-            labels.add("Obraz v obraze");
-            acts.add(() -> startPip(true));
+        if ((isVideo || isAudio) && src != null && (src.startsWith("http://") || src.startsWith("https://"))) {
+            labels.add("Kopírovat adresu videa");
+            acts.add(() -> copy(src));
         }
         if (labels.isEmpty()) return;
         android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
                 .setItems(labels.toArray(new String[0]), (d, w) -> acts.get(w).run());
         String head = link != null ? link : src;
-        if (head != null) b.setTitle(displayUrl(head));
+        if (head != null && !head.startsWith("blob:")) b.setTitle(displayUrl(head));
         b.show();
+    }
+
+    /** Stažení videa / zvuku ze seznamu od pomocníka; víc souborů (kvality) = výběr. */
+    private void downloadMedia(Tab t, JSONArray items, String pageTitle) {
+        if (items.length() == 1) {
+            Downloader.url(this, items.optJSONObject(0).optString("url"), t.url);
+            return;
+        }
+        String[] names = new String[items.length()];
+        for (int i = 0; i < names.length; i++) {
+            JSONObject o = items.optJSONObject(i);
+            String u = o.optString("url");
+            String file = Uri.parse(u).getLastPathSegment();
+            String label = o.optString("label");
+            names[i] = (label.isEmpty() ? "" : label + "  ·  ") + (file == null ? displayUrl(u) : file);
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(pageTitle == null || pageTitle.isEmpty() ? "Které stáhnout?" : pageTitle)
+                .setItems(names, (d, w) -> Downloader.url(this, items.optJSONObject(w).optString("url"), t.url))
+                .show();
+    }
+
+    /** Menu → Stáhnout video: všechna videa na stránce. */
+    private void downloadPageVideo(Tab t) {
+        if (t == null || t.session == null) return;
+        JSONObject msg = new JSONObject();
+        try {
+            msg.put("cmd", "videos");
+            msg.put("marked", false);
+            msg.put("all", true);
+        } catch (Exception ignored) {
+        }
+        helper.request(t.session, msg, r -> {
+            String err = Helper.errorOf(r);
+            JSONObject o = r instanceof JSONObject ? (JSONObject) r : null;
+            JSONArray items = o != null ? o.optJSONArray("items") : null;
+            if (err != null) {
+                Toast.makeText(this, "Stáhnout video: " + err, Toast.LENGTH_SHORT).show();
+            } else if (items != null && items.length() > 0) {
+                downloadMedia(t, items, o.optString("title"));
+            } else if (o != null && o.optBoolean("found")) {
+                Toast.makeText(this, "Video web posílá po kouscích (stream) – celé stáhnout nejde", Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this, "Na stránce není video", Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void copy(String text) {
@@ -2587,6 +2675,112 @@ public class BrowserActivity extends Activity {
 
     // ------------------------------------------------------------------ dialogy stránky
 
+    // ------------------------------------------------------------------ hesla (vyplňování přes Gecko)
+
+    /** Dotazy Gecka na hesla, které čekají na odemčení otiskem. */
+    private final List<Object[]> lockedFetches = new ArrayList<>();
+    private TextView unlockChip;
+    private final Runnable unlockTimeout = () -> finishLockedFetches(false);
+
+    /** Úložiště přihlášení pro Gecko: hesla z Vault (jen v telefonu). Gecko podle nich vyplní formulář. */
+    private final class Logins implements Autocomplete.StorageDelegate {
+        @Override
+        public GeckoResult<Autocomplete.LoginEntry[]> onLoginFetch(String domain) {
+            Vault v = Vault.get(BrowserActivity.this);
+            if (!v.hasForDomain(domain)) return GeckoResult.fromValue(new Autocomplete.LoginEntry[0]);
+            if (v.lockOn() && !v.unlocked()) {
+                // zamčeno: Gecko počká, až se odemkne (nebo do vypršení nabídky)
+                GeckoResult<Autocomplete.LoginEntry[]> r = new GeckoResult<>();
+                lockedFetches.add(new Object[]{domain, r});
+                showUnlockChip();
+                return r;
+            }
+            return GeckoResult.fromValue(entries(domain));
+        }
+
+        @Override
+        public void onLoginUsed(Autocomplete.LoginEntry login, int usedFields) {
+            Vault v = Vault.get(BrowserActivity.this);
+            if (!v.unlocked()) return;
+            try {
+                Vault.Login l = v.byId(login.guid);
+                if (l != null) v.used(l);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private Autocomplete.LoginEntry[] entries(String domain) {
+        try {
+            List<Vault.Login> list = Vault.get(this).forDomain(domain);
+            Autocomplete.LoginEntry[] out = new Autocomplete.LoginEntry[list.size()];
+            for (int i = 0; i < out.length; i++) {
+                Vault.Login l = list.get(i);
+                out[i] = new Autocomplete.LoginEntry.Builder()
+                        .guid(l.id)
+                        .origin(l.scheme + "://" + l.host)
+                        // prázdné = platí pro jakýkoli cíl formuláře (importovaná hesla ho neznají)
+                        .formActionOrigin("")
+                        .username(l.user)
+                        .password(l.pass)
+                        .build();
+            }
+            return out;
+        } catch (Exception e) {
+            return new Autocomplete.LoginEntry[0];
+        }
+    }
+
+    /** Nahoře nad stránkou „Odemknout hesla“ – po otisku Gecko přihlášení vyplní. */
+    private void showUnlockChip() {
+        if (isFinishing()) {
+            finishLockedFetches(false);
+            return;
+        }
+        if (unlockChip == null) {
+            unlockChip = Ui.text(this, "Odemknout hesla", 15, Ui.TEXT);
+            unlockChip.setGravity(Gravity.CENTER_VERTICAL);
+            unlockChip.setCompoundDrawablePadding(dp(10));
+            android.graphics.drawable.Drawable d = getDrawable(R.drawable.ic_key);
+            if (d != null) {
+                d = d.mutate();
+                d.setTint(Ui.TEXT);
+                d.setBounds(0, 0, dp(22), dp(22));
+                unlockChip.setCompoundDrawables(d, null, null, null);
+            }
+            unlockChip.setPadding(dp(16), dp(10), dp(18), dp(10));
+            unlockChip.setBackground(Ui.edged(this, Ui.RAL7021, dp(22)));
+            unlockChip.setElevation(dp(6));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = dp(10);
+            webHolder.addView(unlockChip, lp);
+            unlockChip.setOnClickListener(v -> {
+                unlockChip.setVisibility(View.GONE);
+                main.removeCallbacks(unlockTimeout);
+                Auth.run(this, "Vyplnit přihlášení", () -> {
+                    Vault.get(this).load();
+                    finishLockedFetches(true);
+                }, () -> finishLockedFetches(false));
+            });
+        }
+        unlockChip.setVisibility(View.VISIBLE);
+        unlockChip.bringToFront();
+        main.removeCallbacks(unlockTimeout);
+        main.postDelayed(unlockTimeout, 20000);
+    }
+
+    private void finishLockedFetches(boolean unlocked) {
+        main.removeCallbacks(unlockTimeout);
+        if (unlockChip != null) unlockChip.setVisibility(View.GONE);
+        List<Object[]> l = new ArrayList<>(lockedFetches);
+        lockedFetches.clear();
+        for (Object[] f : l) {
+            @SuppressWarnings("unchecked")
+            GeckoResult<Autocomplete.LoginEntry[]> r = (GeckoResult<Autocomplete.LoginEntry[]>) f[1];
+            r.complete(unlocked ? entries((String) f[0]) : new Autocomplete.LoginEntry[0]);
+        }
+    }
+
     private final class Prompts implements GeckoSession.PromptDelegate {
         private final Tab tab;
 
@@ -2599,6 +2793,69 @@ public class BrowserActivity extends Activity {
             if (title != null && !title.isEmpty()) b.setTitle(title);
             if (message != null && !message.isEmpty()) b.setMessage(message);
             return b;
+        }
+
+        /** Gecko poznal odeslané přihlášení – nabídne uložení do hesel PNetu. */
+        @Override
+        public GeckoResult<PromptResponse> onLoginSave(GeckoSession session,
+                AutocompleteRequest<Autocomplete.LoginSaveOption> request) {
+            if (request.options.length == 0 || !Prefs.pwSave(BrowserActivity.this) || tab.priv) {
+                return GeckoResult.fromValue(request.dismiss());
+            }
+            Autocomplete.LoginEntry e = request.options[0].value;
+            Uri o = Uri.parse(e.origin);
+            String host = o.getHost() == null ? null : o.getHost().toLowerCase(java.util.Locale.ROOT);
+            String scheme = o.getScheme() == null ? "https" : o.getScheme();
+            if (host == null || e.password.isEmpty() || Vault.get(BrowserActivity.this).never().contains(host)) {
+                return GeckoResult.fromValue(request.dismiss());
+            }
+            String user = e.username;
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            boolean update = e.guid != null && !e.guid.isEmpty();
+            new android.app.AlertDialog.Builder(BrowserActivity.this)
+                    .setTitle(update ? "Změnit uložené heslo?" : "Uložit heslo?")
+                    .setMessage(displayUrl(host) + "\n" + (user.isEmpty() ? "(bez jména)" : user) + "\n••••••••")
+                    .setPositiveButton(update ? "Změnit" : "Uložit", (d, w) -> Auth.run(BrowserActivity.this, "Uložit heslo pro " + host, () -> {
+                        int r = Vault.get(BrowserActivity.this).put(host, scheme, user, e.password);
+                        Toast.makeText(BrowserActivity.this, r == 0 ? "Heslo už je uložené" : r == 1 ? "Heslo uloženo" : "Heslo změněno",
+                                Toast.LENGTH_SHORT).show();
+                    }, null))
+                    .setNeutralButton("Nikdy tady", (d, w) -> {
+                        Vault.get(BrowserActivity.this).setNever(host, true);
+                        Toast.makeText(BrowserActivity.this, "Na " + host + " se hesla nebudou nabízet k uložení", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Teď ne", null)
+                    // uloženo už je u nás – Gecku stačí odmítnutí (jinak by volal onLoginSave úložiště)
+                    .setOnDismissListener(x -> res.complete(request.dismiss()))
+                    .show();
+            return res;
+        }
+
+        /** Víc uložených účtů pro web – výběr po klepnutí do pole. */
+        @Override
+        public GeckoResult<PromptResponse> onLoginSelect(GeckoSession session,
+                AutocompleteRequest<Autocomplete.LoginSelectOption> request) {
+            if (request.options.length == 0) return GeckoResult.fromValue(request.dismiss());
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            String[] names = new String[request.options.length];
+            for (int i = 0; i < names.length; i++) {
+                Autocomplete.LoginEntry e = request.options[i].value;
+                String h = Uri.parse(e.origin).getHost();
+                names[i] = (e.username.isEmpty() ? "(bez jména)" : e.username)
+                        + (h != null && !h.equals(tab.pageHost) ? "  ·  " + h : "");
+            }
+            boolean[] chosen = {false};
+            new android.app.AlertDialog.Builder(BrowserActivity.this)
+                    .setTitle("Přihlásit jako")
+                    .setItems(names, (d, w) -> {
+                        chosen[0] = true;
+                        res.complete(request.confirm(request.options[w]));
+                    })
+                    .setOnDismissListener(x -> {
+                        if (!chosen[0]) res.complete(request.dismiss());
+                    })
+                    .show();
+            return res;
         }
 
         @Override
@@ -3755,6 +4012,18 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ životní cyklus a uložení panelů
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        Vault.onStart(this);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        Vault.onStop(this);
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         saveSession();
@@ -3822,6 +4091,7 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        finishLockedFetches(false);
         if (popup != null) popup.dismiss();
         view.releaseSession();
         for (Tab t : tabs) if (t.session != null) t.session.close();

@@ -59,6 +59,7 @@ final class Backup {
     private static JSONObject dump(SharedPreferences sp) throws Exception {
         JSONObject o = new JSONObject();
         for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+            if (vaultKey(e.getKey())) continue;
             Object v = e.getValue();
             JSONObject t = new JSONObject();
             if (v instanceof Boolean) t.put("b", v);
@@ -73,10 +74,27 @@ final class Backup {
         return o;
     }
 
+    /** Stav hesel (zámek, seznam webů) patří k souboru hesel v telefonu – do zálohy nastavení nepatří. */
+    private static boolean vaultKey(String k) {
+        return k.startsWith("pw_") && !k.equals(Prefs.PW_SAVE);
+    }
+
     private static void load(SharedPreferences sp, JSONObject o) throws Exception {
+        Map<String, ?> before = sp.getAll();
         SharedPreferences.Editor ed = sp.edit().clear();
+        for (Map.Entry<String, ?> e : before.entrySet()) {
+            if (!vaultKey(e.getKey())) continue;
+            Object v = e.getValue();
+            if (v instanceof Boolean) ed.putBoolean(e.getKey(), (Boolean) v);
+            else if (v instanceof Set) {
+                java.util.HashSet<String> set = new java.util.HashSet<>();
+                for (Object x : (Set<?>) v) set.add(String.valueOf(x));
+                ed.putStringSet(e.getKey(), set);
+            }
+        }
         for (Iterator<String> it = o.keys(); it.hasNext(); ) {
             String k = it.next();
+            if (vaultKey(k)) continue;
             JSONObject t = o.getJSONObject(k);
             if (t.has("b")) ed.putBoolean(k, t.getBoolean("b"));
             else if (t.has("i")) ed.putInt(k, t.getInt("i"));

@@ -22,6 +22,8 @@ final class Prefs {
     static final String BG_AUDIO = "bg_audio";
     static final String EDGE_SWIPE = "edge_swipe";
     static final String PULL_REFRESH = "pull_refresh";
+    static final String PW_SAVE = "pw_save";        // nabízet uložení hesel
+    static final String PW_LOCK = "pw_lock";        // hesla zamčená otiskem / zámkem obrazovky
 
     /** Vyhledávače: klíč, název, adresa (dotaz se přidá na konec). */
     static final String[][] ENGINES = {
@@ -88,6 +90,10 @@ final class Prefs {
 
     static boolean desktop(Context c) {
         return of(c).getBoolean(DESKTOP, false);
+    }
+
+    static boolean pwSave(Context c) {
+        return of(c).getBoolean(PW_SAVE, true);
     }
 
     static boolean autofill(Context c) {
