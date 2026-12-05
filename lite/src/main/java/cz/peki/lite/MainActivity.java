@@ -956,6 +956,13 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+        // No ads X – stejný skript jako rozšíření (rozsireni/no-ads-x/content.js), jen na X
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                WebViewCompat.addDocumentStartJavaScript(w, asset("noadsx.js"), X_ORIGINS);
+            } catch (Exception ignored) {
+            }
+        }
         return w;
     }
 
@@ -994,6 +1001,8 @@ public class MainActivity extends Activity {
     }
 
     private static final Set<String> ALL_ORIGINS = java.util.Collections.singleton("*");
+    private static final Set<String> X_ORIGINS = new HashSet<>(java.util.Arrays.asList(
+            "https://x.com", "https://*.x.com", "https://twitter.com", "https://*.twitter.com"));
 
     /**
      * Skript na začátek každé stránky (všechny weby i rámce): styly webu a obecná pravidla podle toho,
