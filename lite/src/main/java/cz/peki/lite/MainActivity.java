@@ -62,7 +62,6 @@ import androidx.webkit.WebViewFeature;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -118,7 +117,7 @@ public class MainActivity extends Activity {
     private ImageView navBack, navShield;
 
     private String barMode = "auto";
-    private boolean barHidden, imeUp, mediaView, fullScreen;
+    private boolean barHidden, imeUp, fullScreen;
     private int scrollAcc;
     private boolean barDragged;
     private int imeHeight;
@@ -530,7 +529,6 @@ public class MainActivity extends Activity {
             t.web.loadUrl(t.url);
         }
         closeFind();
-        mediaView = isMediaUrl(t.url);
         applyBarVisibility();
         barHidden = true;
         showBar();
@@ -800,11 +798,6 @@ public class MainActivity extends Activity {
                     showUrl();
                     updateNav();
                     updateHome();
-                    boolean media = isMediaUrl(url);
-                    if (media != mediaView) {
-                        mediaView = media;
-                        applyBarVisibility();
-                    }
                 }
             }
 
@@ -833,11 +826,6 @@ public class MainActivity extends Activity {
                 if (t == current) {
                     showUrl();
                     updateNav();
-                    boolean media = isMediaUrl(url);
-                    if (media != mediaView) {
-                        mediaView = media;
-                        applyBarVisibility();
-                    }
                 }
             }
 
@@ -956,13 +944,6 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
-        // No ads X – stejný skript jako rozšíření (rozsireni/no-ads-x/content.js), jen na X
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try {
-                WebViewCompat.addDocumentStartJavaScript(w, asset("noadsx.js"), X_ORIGINS);
-            } catch (Exception ignored) {
-            }
-        }
         return w;
     }
 
@@ -1001,8 +982,6 @@ public class MainActivity extends Activity {
     }
 
     private static final Set<String> ALL_ORIGINS = java.util.Collections.singleton("*");
-    private static final Set<String> X_ORIGINS = new HashSet<>(java.util.Arrays.asList(
-            "https://x.com", "https://*.x.com", "https://twitter.com", "https://*.twitter.com"));
 
     /**
      * Skript na začátek každé stránky (všechny weby i rámce): styly webu a obecná pravidla podle toho,
@@ -1060,22 +1039,6 @@ public class MainActivity extends Activity {
             }
         }
         return pickerScript;
-    }
-
-    private static boolean isX(String url) {
-        try {
-            String h = Uri.parse(url).getHost();
-            return h != null && (h.equals("x.com") || h.endsWith(".x.com") || h.equals("twitter.com") || h.endsWith(".twitter.com"));
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    /** Fotka nebo video přes celou stránku (prohlížeč médií na X). */
-    private static boolean isMediaUrl(String url) {
-        if (url == null || !isX(url)) return false;
-        String p = Uri.parse(url).getPath();
-        return p != null && p.matches(".*/(photo|video)/\\d+/?");
     }
 
     /** Odkazy mimo web (mailto:, tel:, intent://, obchod …) otevře jiná aplikace. */
@@ -1445,10 +1408,10 @@ public class MainActivity extends Activity {
         bottomBar.animate().translationY(0).setDuration(160);
     }
 
-    /** Lišta úplně pryč: video přes celou obrazovku, fotka/video na X, psaní do stránky. */
+    /** Lišta úplně pryč: video přes celou obrazovku, psaní do stránky. */
     private void applyBarVisibility() {
         boolean typing = imeUp && !urlField.hasFocus() && findBar.getVisibility() != View.VISIBLE;
-        boolean gone = fullScreen || typing || (mediaView && !urlField.hasFocus() && findBar.getVisibility() != View.VISIBLE);
+        boolean gone = fullScreen || typing;
         bottomBar.setVisibility(gone ? View.GONE : View.VISIBLE);
         layoutWeb();
     }
