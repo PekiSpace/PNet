@@ -20,7 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Vestavěné rozšíření PNetu (assets/pbhelper): obraz v obraze, schovávání prvků, ikony webů, reklamy na X. Aplikace s ním mluví přes native messaging „pbrowser“:
+ * Vestavěné rozšíření PNetu (assets/pbhelper): blokování reklam, obraz v obraze, schovávání prvků, ikony webů, reklamy na X. Aplikace s ním mluví přes native messaging „pbrowser“:
  * se stránkou v každém panelu zvlášť (příkazy), s pozadím jedním spojením (ikony webů).
  */
 final class Helper {
@@ -48,6 +48,8 @@ final class Helper {
     private String error;
     /** Spojení se stránkou v panelu (vzniká při každém načtení stránky). */
     private final Map<GeckoSession, WebExtension.Port> ports = new HashMap<>();
+    /** Spojení s pozadím pomocníka (blokování reklam). */
+    private WebExtension.Port bgPort;
     /** Panely, které vznikly dřív, než se rozšíření načetlo. */
     private final Set<GeckoSession> waiting = new HashSet<>();
 
@@ -59,10 +61,11 @@ final class Helper {
         runtime.getWebExtensionController().ensureBuiltIn(URI, ID).accept(e -> {
             if (e == null) return;
             ext = e;
-            // pozadí: ikony webů
+            // pozadí: ikony webů, blokování reklam
             e.setMessageDelegate(new WebExtension.MessageDelegate() {
                 @Override
                 public void onConnect(WebExtension.Port p) {
+                    bgPort = p;
                     p.setDelegate(portDelegate);
                 }
             }, APP);
@@ -120,6 +123,19 @@ final class Helper {
                 p.postMessage(r);
                 return;
             }
+            if ("hello".equals(m.optString("event"))) {
+                // pozadí (znovu) běží – pošli mu filtry, pokud je ještě nemá
+                AdFilters.get(ctx).connected(msg -> {
+                    if (bgPort != p) return false;
+                    p.postMessage(msg);
+                    return true;
+                }, m.optInt("have"));
+                return;
+            }
+            if ("built".equals(m.optString("event"))) {
+                AdFilters.get(ctx).built(m);
+                return;
+            }
             if ("block".equals(m.optString("event"))) {
                 Prefs.addHidden(ctx, m.optString("host"), m.optString("selector"));
                 return;
@@ -132,8 +148,31 @@ final class Helper {
         @Override
         public void onDisconnect(WebExtension.Port p) {
             ports.values().remove(p);
+            if (p == bgPort) {
+                bgPort = null;
+                AdFilters.get(ctx).disconnected();
+            }
         }
     };
+
+    /** Dotaz na pozadí pomocníka (statistika blokování). Výsledek null = neodpovědělo. */
+    void backgroundRequest(JSONObject msg, Result done) {
+        if (bgPort == null) {
+            done.done(null);
+            return;
+        }
+        int id = nextId++;
+        try {
+            msg.put("id", id);
+        } catch (Exception ignored) {
+        }
+        pending.put(id, done);
+        bgPort.postMessage(msg);
+        main.postDelayed(() -> {
+            Result r = pending.remove(id);
+            if (r != null) r.done(null);
+        }, 5000);
+    }
 
     /** Příkaz pro stránku v panelu (pip, pick). Výsledek null = stránka neodpověděla. */
     void request(GeckoSession s, JSONObject msg, Result done) {

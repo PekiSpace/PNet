@@ -26,6 +26,8 @@ import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,6 +35,7 @@ import java.util.List;
 public class SettingsActivity extends Activity {
 
     private enum Section {
+        BLOCK("Blokování reklam", "Filtry jako v uBlocku, seznamy, weby"),
         SEARCH("Vyhledávání", "Vyhledávač, návrhy, panely"),
         PRIVACY("Soukromí", "Cookies, historie, hesla, mazání dat"),
         LOOK("Vzhled a ovládání", "Lišta, písmo, tmavé weby"),
@@ -66,6 +69,14 @@ public class SettingsActivity extends Activity {
         Ui.edgeToEdge(this, scroll);
         if (Build.VERSION.SDK_INT >= 33) backCallback = (OnBackInvokedCallback) this::showMain;
         showMain();
+        // rovnou sekce (menu prohlížeče → Blokování reklam)
+        String sec = getIntent().getStringExtra("section");
+        if (sec != null) {
+            try {
+                showSection(Section.valueOf(sec));
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     @Override
@@ -221,6 +232,9 @@ public class SettingsActivity extends Activity {
         root.removeAllViews();
         sectionHeader(s.title);
         switch (s) {
+            case BLOCK:
+                buildBlock();
+                break;
             case SEARCH:
                 buildSearch();
                 break;
@@ -254,6 +268,99 @@ public class SettingsActivity extends Activity {
         t.setPadding(dp(14), 0, 0, 0);
         row.addView(t);
         root.addView(row);
+    }
+
+    private TextView listsInfo;
+
+    private void buildBlock() {
+        AdFilters f = AdFilters.get(this);
+        LinearLayout c = card("Blokování");
+        toggle(c, "Blokovat reklamy a sledování", Prefs.adblock(this), v -> {
+            put(Prefs.ADBLOCK, v);
+            f.sendConfig();
+        });
+        listsInfo = Ui.text(this, "", 13, Ui.TEXT);
+        listsInfo.setPadding(0, dp(4), 0, dp(6));
+        c.addView(listsInfo);
+        updateListsInfo();
+        button(c, "Aktualizovat seznamy filtrů teď", false, () -> {
+            if (f.busy()) {
+                toast("Seznamy se právě stahují");
+                return;
+            }
+            toast("Stahuji seznamy filtrů…");
+            f.updateNow(() -> {
+                toast("Seznamy staženy – načítají se, platí od dalšího načtení stránky");
+                if (section == Section.BLOCK) root.postDelayed(this::updateListsInfo, 3000);
+            });
+        });
+        button(c, "Načíst vlastní seznam (hosts)", false, () -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            startActivityForResult(i, REQ_HOSTS);
+        });
+        if (f.userFile().exists()) {
+            button(c, "Smazat vlastní seznam (" + f.userHosts() + " domén)", false, () -> {
+                f.userFile().delete();
+                f.hostsChanged();
+                toast("Vlastní seznam smazán");
+                showSection(Section.BLOCK);
+            });
+        }
+        note(c, "Filtry jako v uBlocku (stejné jako v PNet Lite): EasyList, EasyPrivacy, uBlock filters a EasyList Czech/Slovak – "
+                + "blokují požadavky a schovávají prvky reklam i s místem po nich. Stahují se samy jednou denně (jen ze serverů "
+                + "seznamů, nic se neodesílá). Skriptlety uBlocku (+js) a procedurální pravidla vestavěné blokování nespouští. "
+                + "K tomu vestavěný seznam domén a tvůj seznam ve formátu hosts. Na webu ho vypneš v nastavení webu (klepnutí na "
+                + "název webu v menu), co se blokuje, ukáže menu → Blokování na stránce. Když používáš i uBlock Origin, "
+                + "vestavěné blokování můžeš vypnout.");
+
+        List<String> sites = AdFilters.customSites(this);
+        if (!sites.isEmpty()) {
+            c = card("Weby");
+            for (String h : sites) {
+                boolean off = AdFilters.noBlock(this, h);
+                List<String> allow = AdFilters.allowed(this, h);
+                String what = off ? "blokování vypnuté" : "povoleno: " + String.join(", ", allow);
+                button(c, h + " · " + what + "  ✕", false, () -> {
+                    f.setNoBlock(h, false);
+                    for (String d : AdFilters.allowed(this, h)) f.setAllowed(h, d, false);
+                    showSection(Section.BLOCK);
+                });
+            }
+            note(c, "Klepnutím vrátíš webu normální blokování.");
+        }
+    }
+
+    private void updateListsInfo() {
+        if (listsInfo == null) return;
+        AdFilters f = AdFilters.get(this);
+        StringBuilder b = new StringBuilder();
+        java.text.DateFormat df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT);
+        for (String[] l : AdFilters.LISTS) {
+            long u = f.updated(l[0]);
+            b.append(l[1]).append(": ");
+            if (!f.file(l[0]).exists()) b.append("zatím nestaženo");
+            else b.append(f.rules(l[0])).append(" pravidel · ").append(u == 0 ? "?" : df.format(new java.util.Date(u)));
+            b.append('\n');
+        }
+        listsInfo.setText(b.toString().trim());
+        JSONObject q = new JSONObject();
+        try {
+            q.put("cmd", "stats");
+        } catch (Exception ignored) {
+        }
+        Helper.get(this).backgroundRequest(q, r -> {
+            if (listsInfo == null || section != Section.BLOCK) return;
+            StringBuilder x = new StringBuilder(b.toString().trim()).append('\n');
+            if (r instanceof JSONObject && ((JSONObject) r).optBoolean("ready")) {
+                JSONObject o = (JSONObject) r;
+                x.append("Celkem ").append(o.optInt("net")).append(" síťových a ").append(o.optInt("cos"))
+                        .append(" pravidel schovávání · domén v seznamu ").append(o.optInt("hosts"))
+                        .append(" · zablokováno od spuštění: ").append(o.optInt("blocked"));
+            } else {
+                x.append(f.busy() ? "Seznamy se stahují…" : r == null ? "Blokování se načte se spuštěním prohlížeče" : "Seznamy se načítají…");
+            }
+            listsInfo.setText(x.toString());
+        });
     }
 
     private void buildSearch() {
@@ -420,13 +527,29 @@ public class SettingsActivity extends Activity {
 
     // ------------------------------------------------------------------ záloha
 
-    private static final int REQ_BACKUP = 11, REQ_RESTORE = 12;
+    private static final int REQ_BACKUP = 11, REQ_RESTORE = 12, REQ_HOSTS = 13;
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (res != RESULT_OK || data == null || data.getData() == null) return;
         android.net.Uri uri = data.getData();
+        if (req == REQ_HOSTS) {
+            AdFilters f = AdFilters.get(this);
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                 java.io.FileOutputStream out = new java.io.FileOutputStream(f.userFile())) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            } catch (Exception e) {
+                toast("Soubor nejde načíst");
+                return;
+            }
+            f.hostsChanged();
+            toast("Seznam načten (" + f.userHosts() + " domén)");
+            if (section == Section.BLOCK) showSection(Section.BLOCK);
+            return;
+        }
         if (req == REQ_BACKUP) {
             try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
                 out.write(Backup.export(this).getBytes(java.nio.charset.StandardCharsets.UTF_8));

@@ -153,6 +153,7 @@ public class BrowserActivity extends Activity {
         controller = runtime.getWebExtensionController();
         helper = Helper.get(this);
         helper.start(runtime);
+        AdFilters.get(this).start();
         runtime.setAutocompleteStorageDelegate(new Logins());
         buildUi();
 
@@ -1308,8 +1309,9 @@ public class BrowserActivity extends Activity {
         if (page) sheetRow(items, R.drawable.ic_download, "Stáhnout video", sheet, 31);
         if (page) sheetRow(items, R.drawable.ic_search, "Najít na stránce", sheet, 5);
         if (page && ubo != null) sheetRow(items, R.drawable.ic_list_alt, "Zablokované požadavky", sheet, 13);
+        if (page && Prefs.adblock(this)) sheetRow(items, R.drawable.ic_list_alt, "Blokování na stránce", sheet, 32);
         if (page) sheetRow(items, R.drawable.ic_block, "Schovat prvek", sheet, 29);
-        if (ubo != null) sheetRow(items, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
+        sheetRow(items, R.drawable.ic_shield, "Blokování reklam", sheet, 17);
         sheetRow(items, R.drawable.ic_visibility_off, "Nový anonymní panel", sheet, 22);
         sheetRow(items, R.drawable.ic_history, "Historie", sheet, 4);
         if (page) sheetRow(items, R.drawable.ic_add_to_home_screen, "Přidat na plochu", sheet, 26);
@@ -1586,9 +1588,17 @@ public class BrowserActivity extends Activity {
             case 17: {
                 // nastavení uBO (seznamy filtrů, vlastní pravidla, výjimky)
                 WebExtension ubo = exts.get(Addons.UBO_ID);
-                if (ubo != null && ubo.metaData.optionsPageUrl != null) switchTo(newTab(ubo.metaData.optionsPageUrl));
+                if (ubo != null && ubo.metaData.optionsPageUrl != null && !Prefs.adblock(this)) {
+                    switchTo(newTab(ubo.metaData.optionsPageUrl));
+                } else {
+                    // vestavěné blokování (seznamy filtrů, weby)
+                    startActivity(new Intent(this, SettingsActivity.class).putExtra("section", "BLOCK"));
+                }
                 return true;
             }
+            case 32:
+                showAdDiag(current);
+                return true;
             case 20:
                 startActivityForResult(new Intent(this, BookmarksActivity.class), REQ_BOOKMARKS);
                 return true;
@@ -1813,6 +1823,95 @@ public class BrowserActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ podržení prstu
+
+    /**
+     * Blokování na stránce (jako diagnostika v PNet Lite): co se na panelu zablokovalo a kterým pravidlem;
+     * klepnutím doménu na tomhle webu povolíš. Vše jen v telefonu.
+     */
+    private void showAdDiag(Tab t) {
+        if (t == null || t.session == null) return;
+        String host = t.pageHost;
+        JSONObject msg = new JSONObject();
+        try {
+            msg.put("cmd", "blocked");
+        } catch (Exception ignored) {
+        }
+        helper.request(t.session, msg, r -> {
+            if (isFinishing()) return;
+            String err = Helper.errorOf(r);
+            if (err != null) {
+                Toast.makeText(this, "Blokování: " + err, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            JSONArray list = r instanceof JSONArray ? (JSONArray) r : new JSONArray();
+            AdFilters af = AdFilters.get(this);
+            android.app.AlertDialog[] dlg = {null};
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(20), dp(8), dp(20), dp(8));
+            TextView info = Ui.text(this, "Zablokované požadavky na panelu (nejnovější nahoře) – klepnutím doménu na "
+                    + "tomhle webu povolíš.", 13, Ui.TEXT_DIM);
+            info.setPadding(0, 0, 0, dp(8));
+            box.addView(info);
+            if (host != null) {
+                for (String dom : AdFilters.allowed(this, host)) {
+                    TextView a = Ui.text(this, "✓ povoleno: " + dom + "  (klepni = zase blokovat)", 14, Ui.TEXT);
+                    a.setPadding(0, dp(8), 0, dp(8));
+                    a.setOnClickListener(v -> {
+                        af.setAllowed(host, dom, false);
+                        if (dlg[0] != null) dlg[0].dismiss();
+                        t.session.reload();
+                        Toast.makeText(this, dom + " se na " + host + " zase blokuje", Toast.LENGTH_SHORT).show();
+                    });
+                    box.addView(a);
+                }
+            }
+            StringBuilder dump = new StringBuilder();
+            int shown = 0;
+            for (int i = list.length() - 1; i >= 0; i--) {
+                JSONArray e = list.optJSONArray(i);
+                if (e == null) continue;
+                String u = e.optString(0), why = e.optString(1);
+                dump.append(u).append("\n   ").append(why).append('\n');
+                if (shown++ >= 150) continue;
+                Uri uu = Uri.parse(u);
+                String rh = uu.getHost();
+                String path = uu.getPath();
+                if (path != null && path.length() > 50) path = path.substring(0, 50) + "…";
+                TextView row = Ui.text(this, rh + (path == null ? "" : path) + "\n   " + why, 12, Ui.TEXT);
+                row.setTypeface(android.graphics.Typeface.MONOSPACE);
+                row.setPadding(0, dp(6), 0, dp(6));
+                if (host != null && rh != null) row.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                        .setTitle("Povolit " + rh + "?")
+                        .setMessage("Na " + host + " se požadavky na " + rh + " přestanou blokovat. Zrušit jde tady v Blokování na stránce.")
+                        .setPositiveButton("Povolit", (x, w) -> {
+                            af.setAllowed(host, rh, true);
+                            if (dlg[0] != null) dlg[0].dismiss();
+                            t.session.reload();
+                        })
+                        .setNegativeButton("Zrušit", null)
+                        .show());
+                box.addView(row);
+            }
+            if (list.length() == 0) box.addView(Ui.text(this, "Na tomhle panelu se zatím nic nezablokovalo.", 14, Ui.TEXT));
+            ScrollView sv = new ScrollView(this);
+            sv.addView(box);
+            String page = t.url;
+            android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                    .setTitle("Zablokováno: " + list.length())
+                    .setView(sv)
+                    .setNegativeButton("Zavřít", null)
+                    .setNeutralButton("Kopírovat", (x, w) -> copy(page + "\n\nZABLOKOVÁNO:\n" + dump));
+            if (host != null) {
+                boolean off = AdFilters.noBlock(this, host);
+                b.setPositiveButton(off ? "Zapnout na webu" : "Vypnout na webu", (x, w) -> {
+                    af.setNoBlock(host, !off);
+                    t.session.reload();
+                });
+            }
+            dlg[0] = b.show();
+        });
+    }
 
     /** Kontextová nabídka při podržení: odkaz, obrázek, video. Video pod prstem najde vestavěný pomocník. */
     private void contextMenu(Tab t, GeckoSession.ContentDelegate.ContextElement el) {
@@ -3402,6 +3501,18 @@ public class BrowserActivity extends Activity {
             d.dismiss();
             askZoom();
         });
+
+        // vestavěné blokování reklam – vypnutí pro web
+        if (Prefs.adblock(this)) {
+            boolean off = AdFilters.noBlock(this, host);
+            siteRow(card, "Blokovat reklamy", off ? "vypnuto" : "zapnuto", () -> {
+                AdFilters.get(this).setNoBlock(host, !off);
+                Toast.makeText(this, off ? "Na " + displayUrl(host) + " se zase blokuje" : "Na " + displayUrl(host) + " se neblokuje",
+                        Toast.LENGTH_SHORT).show();
+                d.dismiss();
+                if (t.session != null) t.session.reload();
+            });
+        }
 
         // blokování reklam (uBO – vypnutí pro web je v jeho okně)
         WebExtension ubo = exts.get(Addons.UBO_ID);

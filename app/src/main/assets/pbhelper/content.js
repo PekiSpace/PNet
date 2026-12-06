@@ -216,6 +216,7 @@
 
   function handle(msg) {
     switch (msg.cmd) {
+      case "blocked": return browser.runtime.sendMessage({ type: "blocked" });
       case "pip": return pip(!!msg.marked);
       case "pick": return pick();
       case "videos": return videos(!!msg.marked, !!msg.all);
@@ -270,6 +271,76 @@
     else start();
   }
 
+  // ------------------------------------------------------------------ blokování reklam: schovávání prvků
+
+  // Zablokovaný obrázek / rámec se schová i s místem po něm.
+  const collapse = (el, u) => {
+    if (!u || !/^(https?|wss?):/.test(u)) return;
+    browser.runtime.sendMessage({ type: "wasBlocked", url: u }).then((b) => {
+      if (b) try { el.style.setProperty("display", "none", "important"); } catch (e) {}
+    }, () => {});
+  };
+  document.addEventListener("error", (ev) => {
+    const el = ev.target;
+    if (el && el.tagName === "IMG") collapse(el, el.currentSrc || el.src);
+  }, true);
+  document.addEventListener("load", (ev) => {
+    const el = ev.target;
+    if (el && (el.tagName === "IFRAME" || el.tagName === "EMBED" || el.tagName === "OBJECT")) collapse(el, el.src || el.data);
+  }, true);
+
+  // Styly webu z filtrů (vkládá je pozadí jako uživatelský styl) a obecná pravidla jen pro třídy a id,
+  // které na stránce opravdu jsou (jako uBlock).
+  if (window.top === window && /^https?:$/.test(location.protocol)) {
+    const host = location.hostname;
+    browser.runtime.sendMessage({ type: "cos", host: host, url: location.href }).then((info) => {
+      if (!info || !info.gen) return;
+      const seen = new Set();
+      let q = [], last = 0, timer = 0;
+      const tok = (t) => { if (!seen.has(t)) { seen.add(t); q.push(t); } };
+      const col = (e) => {
+        if (e.id && typeof e.id === "string") tok("#" + e.id);
+        const c = e.classList;
+        if (c) for (let i = 0; i < c.length; i++) tok("." + c[i]);
+      };
+      const scan = (r) => {
+        if (r.nodeType !== 1) return;
+        col(r);
+        const a = r.querySelectorAll("[id],[class]");
+        for (let i = 0; i < a.length; i++) col(a[i]);
+      };
+      const flush = () => {
+        timer = 0;
+        last = Date.now();
+        if (!q.length) return;
+        const t = q;
+        q = [];
+        browser.runtime.sendMessage({ type: "cosGen", host: host, tokens: t }).catch(() => {});
+      };
+      const later = () => {
+        if (!q.length || timer) return;
+        const w = 100 - (Date.now() - last);
+        if (w <= 0) flush();
+        else timer = setTimeout(flush, w);
+      };
+      new MutationObserver((ms) => {
+        for (const m of ms) {
+          if (m.type === "attributes") { if (m.target.nodeType === 1) col(m.target); }
+          else for (const n of m.addedNodes) scan(n);
+        }
+        later();
+      }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "id"] });
+      if (document.documentElement) scan(document.documentElement);
+      flush();
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => {
+          if (document.documentElement) scan(document.documentElement);
+          flush();
+        }, { once: true });
+      }
+    }, () => {});
+  }
+
   // ------------------------------------------------------------------ spojení s aplikací
 
   let port = null, tries = 0;
@@ -285,15 +356,19 @@
     port.onMessage.addListener((msg) => {
       if (msg && msg.cmd === "hide") { hide(msg.selectors); return; }
       if (!msg || msg.id === undefined) return;
+      const reply = (result) => {
+        try {
+          if (port) port.postMessage({ id: msg.id, result: result });
+        } catch (e) {}
+      };
       let result = null;
       try {
         result = handle(msg);
       } catch (e) {
         result = { error: String(e) };
       }
-      try {
-        if (port) port.postMessage({ id: msg.id, result: result });
-      } catch (e) {}
+      if (result && typeof result.then === "function") result.then(reply, (e) => reply({ error: String(e) }));
+      else reply(result);
     });
     port.onDisconnect.addListener(() => {
       port = null;

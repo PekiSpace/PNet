@@ -1,15 +1,15 @@
 {
   "manifest_version": 2,
   "name": "PNet",
-  "version": "2.9",
-  "description": "Vestavěný pomocník PNetu: obraz v obraze, stahování videí, schovávání prvků, ikony webů, reklamy na X.",
+  "version": "3.0",
+  "description": "Vestavěný pomocník PNetu: blokování reklam, obraz v obraze, stahování videí, schovávání prvků, ikony webů, reklamy na X.",
   "browser_specific_settings": {
     "gecko": {
       "id": "pbrowser@peki.cz"
     }
   },
   "background": {
-    "scripts": ["background.js"]
+    "scripts": ["filters.js", "background.js"]
   },
   "content_scripts": [
     {
@@ -23,6 +23,8 @@
     "nativeMessaging",
     "nativeMessagingFromContent",
     "geckoViewAddons",
+    "webRequest",
+    "webRequestBlocking",
     "<all_urls>"
   ]
 }
