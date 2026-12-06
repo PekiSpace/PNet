@@ -20,7 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Vestavěné rozšíření PNetu (assets/pbhelper): blokování reklam, obraz v obraze, schovávání prvků, ikony webů, reklamy na X. Aplikace s ním mluví přes native messaging „pbrowser“:
+ * Vestavěné rozšíření PNetu (assets/pbhelper): blokování reklam, obraz v obraze, schovávání prvků, ikony webů. Aplikace s ním mluví přes native messaging „pbrowser“:
  * se stránkou v každém panelu zvlášť (příkazy), s pozadím jedním spojením (ikony webů).
  */
 final class Helper {

@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "PNet",
-  "version": "3.0",
-  "description": "Vestavěný pomocník PNetu: blokování reklam, obraz v obraze, stahování videí, schovávání prvků, ikony webů, reklamy na X.",
+  "version": "3.1",
+  "description": "Vestavěný pomocník PNetu: blokování reklam, obraz v obraze, stahování videí, schovávání prvků, ikony webů.",
   "browser_specific_settings": {
     "gecko": {
       "id": "pbrowser@peki.cz"
