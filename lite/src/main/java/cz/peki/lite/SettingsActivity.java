@@ -109,6 +109,10 @@ public class SettingsActivity extends Activity {
                 + "neodesílá). Skriptlety uBlocku (+js) a procedurální pravidla WebView spustit neumí. K tomu vestavěný seznam "
                 + "domén a tvůj seznam ve formátu hosts.");
 
+        c = card("X (Twitter)");
+        button(c, "Ovládací panel pro X", () -> startActivity(new Intent(this, XPanelActivity.class)));
+        note(c, "Reklamy, doporučení, reposty, ztlumená slova, čísla pod příspěvky, Grok a další úpravy x.com.");
+
         c = card("Stránky");
         toggle(c, "JavaScript", Prefs.js(this), v -> prefs.edit().putBoolean(Prefs.JS, v).apply());
         toggle(c, "Cookies třetích stran", Prefs.thirdCookies(this), v -> prefs.edit().putBoolean(Prefs.THIRD_COOKIES, v).apply());

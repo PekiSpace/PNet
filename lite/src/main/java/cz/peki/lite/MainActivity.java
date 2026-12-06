@@ -83,7 +83,9 @@ public class MainActivity extends Activity {
         int progress = 100;
         boolean desktop, external, fromHome, pending;   // pending = obnovený panel, načte se až při zobrazení
         Tab parent;
-        ScriptHandler filters, logins;
+        ScriptHandler filters, logins, xpanel;
+        /** nastavení Ovládacího panelu pro X, se kterým je skript zaregistrovaný ("" = vypnuto) */
+        String xpCfg;
         /** Jméno z kroku přihlášení bez hesla (Google …) – použije se, když heslo přijde bez jména. */
         volatile String lastUser;
         volatile long lastUserAt;
@@ -979,6 +981,31 @@ public class MainActivity extends Activity {
         s.setUserAgentString(wantsDesktop(t, t.url) ? DESKTOP_UA : null);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, Prefs.thirdCookies(this));
         applyFilters(t, w);
+        applyXPanel(t, w);
+    }
+
+    /**
+     * Ovládací panel pro X: skript na začátek stránek x.com s aktuálním nastavením. Když se nastavení
+     * změní, skript se vymění a otevřený X se obnoví.
+     */
+    private void applyXPanel(Tab t, WebView w) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+        String cfg = XPanel.config(this);
+        String key = cfg == null ? "" : cfg;
+        if (key.equals(t.xpCfg)) return;
+        boolean changed = t.xpCfg != null;
+        if (t.xpanel != null) {
+            t.xpanel.remove();
+            t.xpanel = null;
+        }
+        if (cfg != null) {
+            try {
+                t.xpanel = WebViewCompat.addDocumentStartJavaScript(w, XPanel.script(cfg, asset("xpanel.js")), XPanel.ORIGINS);
+            } catch (Exception ignored) {
+            }
+        }
+        t.xpCfg = key;
+        if (changed && XPanel.isX(t.url)) w.reload();
     }
 
     private static final Set<String> ALL_ORIGINS = java.util.Collections.singleton("*");
