@@ -16,12 +16,22 @@
   // X je pak vůbec nevykreslí, nepočítá s jejich výškou a při rolování nahoru nic neskáče.
   // Schovávání v DOM níž zůstává jako záloha pro to, co by proklouzlo.
   let dropped = 0;
+  // reklama v datech: entryId promoted-…, nebo klíč promoted… (promotedMetadata, promoted_metadata …) u položky
+  const PROMO_KEY = /^promoted/i;
+  const hasPromoKey = (o, depth) => {
+    if (!o || typeof o !== "object" || depth > 5) return false;
+    for (const k in o) {
+      if (PROMO_KEY.test(k) && o[k]) return true;
+      const v = o[k];
+      if (v && typeof v === "object" && !Array.isArray(v) && k !== "tweet_results" && k !== "result" && hasPromoKey(v, depth + 1)) return true;
+    }
+    return false;
+  };
   const isAdEntry = (e) => {
-    if (typeof e.entryId !== "string") return false;
-    if (/^promoted/i.test(e.entryId)) return true;
-    const c = e.content || e.item || {};
-    const ic = c.itemContent || (c.content && c.content.itemContent) || {};
-    return !!(ic.promotedMetadata || c.promotedMetadata);
+    const id = e.entryId || e.entry_id;
+    if (typeof id !== "string") return false;
+    if (/^promoted/i.test(id)) return true;
+    return hasPromoKey(e.content || e.item || e, 0);
   };
   const strip = (o, depth) => {
     if (!o || typeof o !== "object" || depth > 40) return;
@@ -33,29 +43,60 @@
       }
     } else for (const k in o) strip(o[k], depth + 1);
   };
-  const isFeed = (url) => typeof url === "string" && url.indexOf("/graphql/") >= 0;
-  const filterText = (t) => {
-    if (typeof t !== "string" || t.indexOf("romoted") < 0) return t;
+  const opOf = (url) => {
+    const m = /\/graphql\/[^/?]+\/([A-Za-z0-9_]+)/.exec(String(url || ""));
+    return m ? m[1] : (/\/graphql\b/.test(String(url || "")) ? "graphql" : null);
+  };
+
+  // diagnostika (jen do aplikace): která data X stáhl a co se z nich vyřadilo
+  const seenOps = new Map();
+  let snippets = 0;
+  const report = (op, via, t, n) => {
+    const k = op + " " + via;
+    const c = (seenOps.get(k) || 0) + 1;
+    seenOps.set(k, c);
+    const promo = typeof t === "string" ? t.indexOf("romoted") >= 0 : false;
+    if (n > 0) log("Z DAT VYŘAZENO " + n + " reklam · " + op + " (" + via + ") · celkem " + dropped);
+    else if (c === 1) log("DATA " + op + " (" + via + ")" + (promo ? " – obsahují „promoted“, nic nevyřazeno" : ""));
+    if (n === 0 && promo && snippets < 3) {
+      snippets++;
+      const i = t.indexOf("romoted");
+      log("UKÁZKA " + op + ": …" + t.slice(Math.max(0, i - 220), i + 160).replace(/\s+/g, " ") + "…");
+    }
+  };
+  setTimeout(() => { if (!seenOps.size) log("ZA 15 s ŽÁDNÁ DATA X NEZACHYCENA (XHR ani fetch)"); }, 15000);
+
+  const filterText = (t, op, via) => {
+    if (typeof t !== "string" || t.charAt(0) !== "{") return t;
+    if (t.indexOf("romoted") < 0) { report(op, via, t, 0); return t; }
     try {
       const before = dropped;
       const j = JSON.parse(t);
       strip(j, 0);
-      if (dropped === before) return t;
-      log("Z DAT VYŘAZENO " + (dropped - before) + " reklam (celkem " + dropped + ")");
-      return JSON.stringify(j);
+      const n = dropped - before;
+      report(op, via, t, n);
+      return n ? JSON.stringify(j) : t;
     } catch (e) { return t; }
+  };
+  const urlOf = (input) => {
+    try {
+      if (typeof input === "string") return input;
+      if (input && typeof input.url === "string") return input.url;   // Request
+      return input ? String(input) : "";                                // URL
+    } catch (e) { return ""; }
   };
   try {
     const XP = XMLHttpRequest.prototype;
     const open = XP.open;
-    XP.open = function (m, url) { this.__pbUrl = String(url); return open.apply(this, arguments); };
+    XP.open = function (m, url) { this.__pbUrl = urlOf(url); return open.apply(this, arguments); };
     const dText = Object.getOwnPropertyDescriptor(XP, "responseText");
     const dResp = Object.getOwnPropertyDescriptor(XP, "response");
     const cache = new WeakMap();
     const filtered = (xhr, raw) => {
-      if (xhr.readyState !== 4 || !isFeed(xhr.__pbUrl)) return raw;
+      const op = xhr.readyState === 4 && opOf(xhr.__pbUrl);
+      if (!op) return raw;
       let c = cache.get(xhr);
-      if (!c || c.raw !== raw) { c = { raw, out: filterText(raw) }; cache.set(xhr, c); }
+      if (!c || c.raw !== raw) { c = { raw, out: filterText(raw, op, "xhr") }; cache.set(xhr, c); }
       return c.out;
     };
     if (dText && dText.get) Object.defineProperty(XP, "responseText", {
@@ -66,13 +107,14 @@
       configurable: true, enumerable: dResp.enumerable,
       get() {
         const r = dResp.get.call(this);
-        if (this.readyState !== 4 || !isFeed(this.__pbUrl)) return r;
+        const op = this.readyState === 4 && opOf(this.__pbUrl);
+        if (!op) return r;
         if (typeof r === "string") return filtered(this, r);
         if (r && typeof r === "object" && this.responseType === "json" && !r.__pbDone) {
           const before = dropped;
           strip(r, 0);
           try { Object.defineProperty(r, "__pbDone", { value: true }); } catch (e) {}
-          if (dropped > before) log("Z DAT VYŘAZENO " + (dropped - before) + " reklam (celkem " + dropped + ")");
+          report(op, "xhr json", "", dropped - before);
         }
         return r;
       }
@@ -81,16 +123,18 @@
   try {
     const f = window.fetch;
     if (f) window.fetch = function (input, init) {
-      const url = typeof input === "string" ? input : (input && input.url) || "";
+      const op = opOf(urlOf(input));
       const p = f.apply(this, arguments);
-      if (!isFeed(String(url))) return p;
+      if (!op) return p;
       return p.then((res) => {
         const ct = res.headers.get("content-type") || "";
         if (!res.ok || ct.indexOf("json") < 0) return res;
         return res.clone().text().then((t) => {
-          const out = filterText(t);
+          const out = filterText(t, op, "fetch");
           if (out === t) return res;
-          return new Response(out, { status: res.status, statusText: res.statusText, headers: res.headers });
+          const r2 = new Response(out, { status: res.status, statusText: res.statusText, headers: res.headers });
+          try { Object.defineProperty(r2, "url", { value: res.url }); } catch (e) {}
+          return r2;
         }, () => res);
       });
     };
