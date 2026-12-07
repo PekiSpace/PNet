@@ -22,7 +22,7 @@
       }
       parts.unshift(p);
       // celá cesta až k <body> (nebo k prvku se stálým id): krátký selektor, který je teď jedinečný,
-      // by mohl později chytit i jiné prvky se stejnými obecnými třídami (např. galerie fotek)
+      // by mohl později chytit i jiné prvky se stejnými obecnými třídami (galerie fotek na X)
       e = e.parentElement;
     }
     return parts.join(" > ");

@@ -9,6 +9,7 @@ final class Prefs {
     static final String SEARCH = "search";
     static final String BAR_MODE = "bar_mode";      // fixed / auto
     static final String ADBLOCK = "adblock";
+    static final String XADS = "xads";
     static final String JS = "js";
     static final String HISTORY = "history";
     static final String THIRD_COOKIES = "third_cookies";
@@ -51,6 +52,10 @@ final class Prefs {
 
     static boolean adblock(Context c) {
         return of(c).getBoolean(ADBLOCK, true);
+    }
+
+    static boolean xads(Context c) {
+        return of(c).getBoolean(XADS, true);
     }
 
     static boolean js(Context c) {

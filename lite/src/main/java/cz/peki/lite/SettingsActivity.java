@@ -73,6 +73,7 @@ public class SettingsActivity extends Activity {
 
         c = card("Blokování");
         toggle(c, "Blokovat reklamy a sledování", Prefs.adblock(this), v -> prefs.edit().putBoolean(Prefs.ADBLOCK, v).apply());
+        toggle(c, "Schovat reklamy na X (No ads X)", Prefs.xads(this), v -> prefs.edit().putBoolean(Prefs.XADS, v).apply());
         blockInfo = Ui.text(this, "", 13, Ui.TEXT_DIM);
         blockInfo.setPadding(0, dp(6), 0, dp(6));
         c.addView(blockInfo);
@@ -108,10 +109,6 @@ public class SettingsActivity extends Activity {
                 + "a schovávají prvky reklam i s místem po nich. Stahují se samy jednou denně (jen ze serverů seznamů, nic se "
                 + "neodesílá). Skriptlety uBlocku (+js) a procedurální pravidla WebView spustit neumí. K tomu vestavěný seznam "
                 + "domén a tvůj seznam ve formátu hosts.");
-
-        c = card("X (Twitter)");
-        button(c, "Ovládací panel pro X", () -> startActivity(new Intent(this, XPanelActivity.class)));
-        note(c, "Reklamy, doporučení, reposty, ztlumená slova, čísla pod příspěvky, Grok a další úpravy x.com.");
 
         c = card("Stránky");
         toggle(c, "JavaScript", Prefs.js(this), v -> prefs.edit().putBoolean(Prefs.JS, v).apply());

@@ -94,7 +94,7 @@ final class Sites {
 
     /**
      * Jednorázově: pryč krátká pravidla (jeden prvek, jen obecné třídy) – byla jedinečná jen v době
-     * výběru a později chytala i jiné prvky (např. všechny galerie fotek).
+     * výběru a později chytala i jiné prvky (na X všechny galerie fotek).
      */
     static void repairHidden(Context c) {
         if (p(c).getBoolean("hide_repaired_1", false)) return;
