@@ -30,7 +30,8 @@
   const isAdEntry = (e) => {
     const id = e.entryId || e.entry_id;
     if (typeof id !== "string") return false;
-    if (/^promoted/i.test(id)) return true;
+    // promoted-tweet-…, i uvnitř vláken: conversationthread-…-promoted-tweet-…
+    if (/(^|[-_])promoted([-_]|$)/i.test(id)) return true;
     return hasPromoKey(e.content || e.item || e, 0);
   };
   const strip = (o, depth) => {
@@ -38,8 +39,12 @@
     if (Array.isArray(o)) {
       for (let i = o.length - 1; i >= 0; i--) {
         const el = o[i];
-        if (el && typeof el === "object" && !Array.isArray(el) && isAdEntry(el)) { o.splice(i, 1); dropped++; }
-        else strip(el, depth + 1);
+        if (el && typeof el === "object" && !Array.isArray(el) && isAdEntry(el)) { o.splice(i, 1); dropped++; continue; }
+        // vlákno / modul, ve kterém byla jen reklama, zmizí celé (jinak by po něm zůstal prázdný rámeček)
+        const its = el && typeof el === "object" && (el.content && el.content.items || el.items);
+        const had = Array.isArray(its) ? its.length : 0;
+        strip(el, depth + 1);
+        if (had && !its.length && (el.entryId || el.entry_id)) o.splice(i, 1);
       }
     } else for (const k in o) strip(o[k], depth + 1);
   };
