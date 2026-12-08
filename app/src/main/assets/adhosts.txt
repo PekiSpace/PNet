@@ -1,4 +1,4 @@
-# PNet – vestavěný seznam reklamních a sledovacích domén (stejný jako v PNet Lite; blokují se i jejich subdomény).
+# PNet – vestavěný seznam reklamních a sledovacích domén (blokují se i jejich subdomény).
 # Vlastní seznam: Nastavení → Blokování reklam → Načíst vlastní seznam (formát hosts nebo jedna doména na řádek).
 doubleclick.net
 googlesyndication.com
