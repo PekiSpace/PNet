@@ -1,4 +1,4 @@
-# Testy v emulátoru: sestaví ladicí PNet a PNet Lite, v Androidu je proklikají (scénáře + monkey),
+# Testy v emulátoru: sestaví ladicí PNet, v Androidu ho prokliká (scénáře + monkey),
 # nahraje screenshoty, videa a logcat do předběžného vydání „testy“ (vysledky.zip).
 # Spouští se jen na pokyn: commit s „[test]“ ve zprávě, nebo ručně.
 name: Testy v emulátoru
@@ -36,7 +36,7 @@ jobs:
       - name: Sestavení (ladicí, i pro x86_64)
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleDebug :lite:assembleDebug -Ptestabi=x86_64
+          ./gradlew --no-daemon :app:assembleDebug -Ptestabi=x86_64
 
       - name: Testy
         uses: reactivecircus/android-emulator-runner@v2

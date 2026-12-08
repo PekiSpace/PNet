@@ -22,7 +22,7 @@ final class Prefs {
     static final String BG_AUDIO = "bg_audio";
     static final String EDGE_SWIPE = "edge_swipe";
     static final String PULL_REFRESH = "pull_refresh";
-    static final String ADBLOCK = "adblock";        // vestavěné blokování reklam (filtry jako v PNet Lite)
+    static final String ADBLOCK = "adblock";        // vestavěné blokování reklam (filtry jako v uBlocku)
     static final String PW_SAVE = "pw_save";        // nabízet uložení hesel
     static final String PW_LOCK = "pw_lock";        // hesla zamčená otiskem / zámkem obrazovky
 

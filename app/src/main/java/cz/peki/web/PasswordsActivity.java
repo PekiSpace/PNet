@@ -82,7 +82,7 @@ public class PasswordsActivity extends Activity {
         LinearLayout tools = card(col);
         button(tools, "Přidat heslo", () -> edit(null));
         button(tools, "Šifrovaná záloha (export)", this::askExport);
-        button(tools, "Import (záloha PNet / PNet Lite nebo CSV)", () -> {
+        button(tools, "Import (záloha PNet nebo CSV)", () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             startActivityForResult(i, REQ_IMPORT);
         });

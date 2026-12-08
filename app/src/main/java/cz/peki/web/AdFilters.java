@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Blokování reklam a sledování jako v PNet Lite: seznamy filtrů uBlocku (EasyList, EasyPrivacy, uBlock filters,
+ * Blokování reklam a sledování: seznamy filtrů uBlocku (EasyList, EasyPrivacy, uBlock filters,
  * EasyList Czech/Slovak), vestavěný seznam domén (assets/adhosts.txt) a vlastní seznam ve formátu hosts.
  * Aplikace seznamy stahuje jednou denně (jen ze serverů seznamů, nic se neodesílá) a předá je vestavěnému
  * pomocníkovi (assets/pbhelper/filters.js), který požadavky blokuje a prvky schovává.

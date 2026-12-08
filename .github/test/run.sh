@@ -1,5 +1,5 @@
 #!/bin/bash
-# Scénáře pro PNet a PNet Lite v emulátoru. Výstup: vysledky/<aplikace>/ (screenshoty, videa,
+# Scénáře pro PNet v emulátoru. Výstup: vysledky/<aplikace>/ (screenshoty, videa,
 # výpisy obrazovky z uiautomatoru, logcat) a vysledky/report.txt.
 # Anonymní panel má FLAG_SECURE – jeho screenshot je prázdný, to je správně.
 set +e
@@ -149,7 +149,7 @@ run_app() {
         local SAVEDIR=$DIR
         DIR="$DIR/menu"; shot 00-menu; DIR=$SAVEDIR
         adb exec-out cat /sdcard/ui.xml | tr '>' '\n' | grep -o 'text="[^"]\+"' | sed 's/^text="//; s/"$//' \
-            | grep -vxE '[0-9]+|example\.com|PNet|PNet Lite' | head -30 > "$DIR/menu/polozky.txt"
+            | grep -vxE '[0-9]+|example\.com|PNet' | head -30 > "$DIR/menu/polozky.txt"
         adb shell input keyevent 4
         sleep 1
         local n=0
@@ -210,10 +210,8 @@ run_app() {
 }
 
 PNET_APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
-LITE_APK=$(ls lite/build/outputs/apk/debug/*.apk | head -1)
 
 run_app pnet "$PNET_APK" cz.peki.pnet.debug cz.peki.web.BrowserActivity 25
-run_app lite "$LITE_APK" cz.peki.pnet.lite.debug cz.peki.lite.MainActivity 8
 
 log ""
 log "hotovo"

@@ -1,7 +1,7 @@
-// PNet – blokování reklam a sledování (stejné jádro jako PNet Lite, Filters.java přepsané do JS).
+// PNet – blokování reklam a sledování (filtry ve stylu uBlocku).
 // Filtry ve formátu uBlock Origin / Adblock Plus (EasyList, EasyPrivacy, uBlock filters, EasyList Czech/Slovak):
 // síťová pravidla (||domena^, cesty, *, ^, |, $volby, @@výjimky, /regex/) a schovávání prvků (##, #@#).
-// Procedurální pravidla a skriptlety (#?#, ##+js, :has-text …) přeskakuje – stejně jako Lite.
+// Procedurální pravidla a skriptlety (#?#, ##+js, :has-text …) přeskakuje.
 // Texty seznamů dodává aplikace (stahuje je jednou denně), sem se nic odjinud nestahuje.
 "use strict";
 

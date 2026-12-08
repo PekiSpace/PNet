@@ -306,7 +306,7 @@ public class SettingsActivity extends Activity {
                 showSection(Section.BLOCK);
             });
         }
-        note(c, "Filtry jako v uBlocku (stejné jako v PNet Lite): EasyList, EasyPrivacy, uBlock filters a EasyList Czech/Slovak – "
+        note(c, "Filtry jako v uBlocku: EasyList, EasyPrivacy, uBlock filters a EasyList Czech/Slovak – "
                 + "blokují požadavky a schovávají prvky reklam i s místem po nich. Stahují se samy jednou denně (jen ze serverů "
                 + "seznamů, nic se neodesílá). Skriptlety uBlocku (+js) a procedurální pravidla vestavěné blokování nespouští. "
                 + "K tomu vestavěný seznam domén a tvůj seznam ve formátu hosts. Na webu ho vypneš v nastavení webu (klepnutí na "
@@ -431,7 +431,7 @@ public class SettingsActivity extends Activity {
                 + "Po přihlášení na webu PNet nabídne uložení, příště přihlášení vyplní sám (víc účtů = výběr po klepnutí do pole). "
                 + "Se zámkem je otevřeš otiskem prstu nebo PINem telefonu a zamknou se, když z PNetu odejdeš (po ověření platí 5 minut). "
                 + "Kdybys v telefonu zrušil zámek obrazovky, Android klíč smaže a zamčená hesla už nepůjdou otevřít – na to je šifrovaná záloha v Uložených heslech "
-                + "(jde načíst i do PNet Lite a naopak).");
+                + "(jde načíst i do P-X).");
 
         c = card("Přihlašování");
         toggle(c, "Vyplňování z jiného správce hesel (Android)", Prefs.autofill(this), v -> put(Prefs.AUTOFILL, v));

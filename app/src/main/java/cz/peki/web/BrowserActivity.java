@@ -1825,7 +1825,7 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ podržení prstu
 
     /**
-     * Blokování na stránce (jako diagnostika v PNet Lite): co se na panelu zablokovalo a kterým pravidlem;
+     * Blokování na stránce : co se na panelu zablokovalo a kterým pravidlem;
      * klepnutím doménu na tomhle webu povolíš. Vše jen v telefonu.
      */
     private void showAdDiag(Tab t) {
