@@ -35,7 +35,7 @@ import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Správce hesel PNetu (zálohu načte i P-X). Hesla jsou jen v telefonu v souboru vault.bin, šifrovaná AES-256-GCM klíčem
+ * Správce hesel PNetu. Hesla jsou jen v telefonu v souboru vault.bin, šifrovaná AES-256-GCM klíčem
  * z úložiště klíčů Androidu (klíč z telefonu nejde vytáhnout). Se zámkem je klíč vázaný na ověření
  * (otisk / obličej / PIN telefonu) a po ověření platí 5 minut. Nic se nikam neposílá.
  */
