@@ -430,8 +430,7 @@ public class SettingsActivity extends Activity {
         note(c, "Hesla jsou jen v telefonu, šifrovaná klíčem z úložiště klíčů Androidu (AES-256) – nikam se neposílají. "
                 + "Po přihlášení na webu PNet nabídne uložení, příště přihlášení vyplní sám (víc účtů = výběr po klepnutí do pole). "
                 + "Se zámkem je otevřeš otiskem prstu nebo PINem telefonu a zamknou se, když z PNetu odejdeš (po ověření platí 5 minut). "
-                + "Kdybys v telefonu zrušil zámek obrazovky, Android klíč smaže a zamčená hesla už nepůjdou otevřít – na to je šifrovaná záloha v Uložených heslech "
-                + "(jde načíst i do P-X).");
+                + "Kdybys v telefonu zrušil zámek obrazovky, Android klíč smaže a zamčená hesla už nepůjdou otevřít – na to je šifrovaná záloha v Uložených heslech.");
 
         c = card("Přihlašování");
         toggle(c, "Vyplňování z jiného správce hesel (Android)", Prefs.autofill(this), v -> put(Prefs.AUTOFILL, v));
